@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Pencil } from "lucide-react";
+import { Check, NotebookPen, Pencil } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { updateApplication } from "../../../lib/data";
 import { Button, Textarea, cx } from "@/ui";
@@ -115,6 +115,8 @@ export function Notes({ jobId, notes }: { jobId: number; notes: string | null })
     <Section
       id="notes"
       title="Notes"
+      icon={NotebookPen}
+      tone="neutral"
       action={
         !editing && text.trim() ? (
           <Button size="sm" variant="secondary" icon={Pencil} onClick={() => setEditing(true)}>

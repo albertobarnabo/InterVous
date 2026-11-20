@@ -3,7 +3,7 @@
 import { Download, ExternalLink, FileText } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { FIXTURE_MODE, signedUrl, type JobDocument } from "../../../lib/data";
-import { Select, buttonClass, cx } from "@/ui";
+import { Select, TONES, buttonClass, cx } from "@/ui";
 import { fileSize, shortDate } from "./format";
 import { Section, solidClass } from "./glass";
 import type { DossierModel } from "./model";
@@ -79,7 +79,7 @@ export function CvSection({ model }: { model: DossierModel }) {
 
   if (!doc) {
     return (
-      <Section id="cv" title={title}>
+      <Section id="cv" title={title} icon={FileText} tone="tertiary">
         <p className="flex items-start gap-2 text-[16px] text-ink-2">
           <FileText aria-hidden size={18} strokeWidth={1.75} className="mt-0.5 shrink-0 text-ink-3" />
           {FIXTURE_MODE && app.has_cv
@@ -103,6 +103,8 @@ export function CvSection({ model }: { model: DossierModel }) {
     <Section
       id="cv"
       title={title}
+      icon={FileText}
+      tone="tertiary"
       description={
         <>
           {caption}
@@ -171,7 +173,7 @@ function ExtraFile({ doc, model }: { doc: JobDocument; model: DossierModel }) {
   const label = doc.label ?? (source ? "CV source file" : "Cover letter");
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[15px] text-ink-2">
-      <FileText aria-hidden size={16} strokeWidth={1.75} className="text-ink-3" />
+      <FileText aria-hidden size={16} strokeWidth={2} className={TONES.tertiary.text} />
       <span className="text-ink">{label}</span>
       <span className="text-ink-3">{shortDate(docDate(doc), model.today)}</span>
       {urls ? (

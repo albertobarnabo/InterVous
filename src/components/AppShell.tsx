@@ -34,7 +34,7 @@ function isActive(pathname: string, item: NavItem) {
 function Wordmark() {
   return (
     <Link href="/home" className="flex h-10 shrink-0 cursor-pointer items-center gap-2.5 rounded-full pr-2" aria-label="InterVous, go to Home">
-      <BrandMark size={30} strokeWidth={8} />
+      <BrandMark size={30} strokeWidth={8} families />
       <span className="text-[17px] font-semibold tracking-tight text-ink">InterVous</span>
     </Link>
   );
@@ -201,8 +201,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
                   aria-current={on ? "page" : undefined}
                   className={cx(
                     "flex h-9 cursor-pointer items-center rounded-full px-4 text-[15px] font-medium transition-[background-color,color,box-shadow] duration-150 ease-out",
+                    // Where you are is a selection: primary teal, like the tab bar under 768px.
                     on
-                      ? "bg-white text-ink shadow-[0_0_0_0.5px_rgba(15,23,42,0.08),0_2px_6px_rgba(15,23,42,0.1)]"
+                      ? "bg-white text-accent shadow-[0_0_0_0.5px_rgba(15,23,42,0.08),0_2px_6px_rgba(15,23,42,0.1)]"
                       : "text-ink-2 hover:bg-white/60 hover:text-ink",
                   )}
                 >

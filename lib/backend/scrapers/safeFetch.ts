@@ -23,13 +23,20 @@ export const TIMEOUT_MS = 10_000;
 const USER_AGENT =
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
 
-/** A refused or failed fetch. `status` is the HTTP status the API route should answer with. */
+/**
+ * A refused or failed fetch. `status` is the HTTP status the API route should answer with.
+ * `siteFailed` is true when the site itself failed or refused us (an error status, a timeout, a page too
+ * big), so another reader such as Tavily may still get the page; false when the link itself is refused
+ * (a private address, a bad port) or the posting is gone.
+ */
 export class FetchError extends Error {
     status: number;
-    constructor(message: string, status: number) {
+    siteFailed: boolean;
+    constructor(message: string, status: number, siteFailed = false) {
         super(message);
         this.name = 'FetchError';
         this.status = status;
+        this.siteFailed = siteFailed;
     }
 }
 
@@ -206,7 +213,7 @@ function decode(res: http.IncomingMessage, encoding: string): Readable {
     const cap = new Transform({
         transform(chunk: Buffer, _enc, done) {
             raw += chunk.length;
-            done(raw > MAX_BYTES ? new FetchError('The page is larger than 2 MB, so it was not read.', 422) : null, chunk);
+            done(raw > MAX_BYTES ? new FetchError('The page is larger than 2 MB, so it was not read.', 422, true) : null, chunk);
         },
     });
     pipeline(res, cap, unzip, () => {});
@@ -221,7 +228,7 @@ async function readCapped(stream: Readable): Promise<Buffer> {
         total += b.length;
         if (total > MAX_BYTES) {
             stream.destroy();
-            throw new FetchError('The page is larger than 2 MB, so it was not read.', 422);
+            throw new FetchError('The page is larger than 2 MB, so it was not read.', 422, true);
         }
         chunks.push(b);
     }
@@ -263,7 +270,7 @@ export async function safeFetchText(rawUrl: string): Promise<SafeResponse> {
 
             if (res.status >= 300 && res.status < 400 && res.location) {
                 res.stream.resume(); // drain and drop the redirect body
-                if (hop >= MAX_REDIRECTS) throw new FetchError(`The link redirects more than ${MAX_REDIRECTS} times, so it was not followed.`, 422);
+                if (hop >= MAX_REDIRECTS) throw new FetchError(`The link redirects more than ${MAX_REDIRECTS} times, so it was not followed.`, 422, true);
                 let next: URL;
                 try {
                     next = new URL(res.location, url);
@@ -283,15 +290,16 @@ export async function safeFetchText(rawUrl: string): Promise<SafeResponse> {
                           ? `The site refused to show the page to the server (${res.status}). Use Paste JD instead.`
                           : `The site answered with an error (${res.status}).`,
                     502,
+                    res.status !== 404 && res.status !== 410,
                 );
             }
             if (res.contentType && !TEXTUAL.test(res.contentType)) {
                 res.stream.resume();
-                throw new FetchError('That link is not a web page (it looks like a file). Use Paste JD instead.', 422);
+                throw new FetchError('That link is not a web page (it looks like a file). Use Paste JD instead.', 422, true);
             }
             if (res.length !== null && res.length > MAX_BYTES) {
                 res.stream.destroy();
-                throw new FetchError('The page is larger than 2 MB, so it was not read.', 422);
+                throw new FetchError('The page is larger than 2 MB, so it was not read.', 422, true);
             }
             let buf: Buffer;
             try {
@@ -308,12 +316,12 @@ export async function safeFetchText(rawUrl: string): Promise<SafeResponse> {
 
 function networkError(e: unknown, timedOut: boolean): FetchError {
     if (e instanceof FetchError) return e;
-    if (timedOut) return new FetchError('The site took longer than 10 seconds to answer.', 504);
+    if (timedOut) return new FetchError('The site took longer than 10 seconds to answer.', 504, true);
     const code = (e as { code?: string } | null)?.code ?? '';
     if (code.startsWith('Z_') || code.startsWith('ERR_ZLIB') || code === 'ERR_BROTLI_INVALID_PARAM')
-        return new FetchError('The page could not be decompressed.', 502);
+        return new FetchError('The page could not be decompressed.', 502, true);
     if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return new FetchError('The site could not be found.', 400);
-    if (code === 'ECONNREFUSED') return new FetchError('The site refused the connection.', 502);
-    if (/CERT|SSL|TLS/i.test(code)) return new FetchError('The site’s security certificate is not valid, so it was not read.', 502);
-    return new FetchError('The page could not be fetched. Check the link, or use Paste JD.', 502);
+    if (code === 'ECONNREFUSED') return new FetchError('The site refused the connection.', 502, true);
+    if (/CERT|SSL|TLS/i.test(code)) return new FetchError('The site’s security certificate is not valid, so it was not read.', 502, true);
+    return new FetchError('The page could not be fetched. Check the link, or use Paste JD.', 502, true);
 }

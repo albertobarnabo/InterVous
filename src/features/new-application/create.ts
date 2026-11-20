@@ -1,8 +1,9 @@
 "use client";
 // One write for a new application from the web: iv_upsert_application(jsonb), the same function
 // the CLI uses, with source 'web'. It matches or creates the company record (so company_id is set),
-// writes `phase`, and stores a pasted JD as a jd_snapshot document, all in one transaction.
-import { SLUG_MAX, slugify } from "../../../lib/core";
+// writes `phase` and the facts read off the job post (work mode, seniority, pay, closing date, visa),
+// and stores the job post as a jd_snapshot document, all in one transaction.
+import { SLUG_MAX, slugify, type Salary, type WorkMode } from "../../../lib/core";
 import { FIXTURE_MODE, refetchAll, type JobRow } from "../../../lib/data";
 import { db, likeLiteral, must, toError } from "../../../lib/data/client";
 import { deriveOverview, fixtureInsertEvent, loadFixture } from "../../../lib/data/fixture";
@@ -15,9 +16,35 @@ export type NewApplicationInput = {
   url?: string | null;
   /** 'YYYY-MM-DD' when it was already sent; null keeps it as "Not sent". */
   sentOn?: string | null;
-  /** Markdown of the job description (Paste JD). */
+  /** Markdown of the job description: pasted, or read from the link. */
   jd?: string | null;
+  /** Where the job description came from: it labels the saved copy. */
+  jdFrom?: "paste" | "link";
+  workMode?: WorkMode | null;
+  /** "Senior", "Senior / Staff"... */
+  seniority?: string | null;
+  yearsRequired?: number | null;
+  /** null: not known. */
+  visaNeeded?: boolean | null;
+  countryCode?: string | null;
+  /** 'YYYY-MM-DD' */
+  closesOn?: string | null;
+  salary?: Salary | null;
 };
+
+const JD_LABEL = { paste: "Pasted on the web", link: "Read from the link" } as const;
+
+/** The facts read off the job post, as jobs columns: only the ones that are known. */
+function facts(input: NewApplicationInput) {
+  const f: Record<string, unknown> = {};
+  if (input.workMode) f.work_mode = input.workMode;
+  if (input.seniority?.trim()) f.seniority = input.seniority.trim();
+  if (input.yearsRequired != null && Number.isInteger(input.yearsRequired)) f.years_required = input.yearsRequired;
+  if (typeof input.visaNeeded === "boolean") f.visa_needed = input.visaNeeded;
+  if (input.countryCode) f.country_code = input.countryCode;
+  if (input.closesOn) f.closes_on = input.closesOn;
+  return f;
+}
 
 export type Created = { id: number; slug: string; company: string; role: string; companyCreated: boolean };
 
@@ -46,7 +73,10 @@ function payload(input: NewApplicationInput, slug: string) {
     url: input.url?.trim() || "",
     phase: input.sentOn ? "applied" : "draft",
     source: "web",
+    ...facts(input),
   };
+  const pay = input.salary;
+  if (pay?.text.trim()) p.salary = { text: pay.text.trim(), min: pay.min, max: pay.max, currency: pay.currency, period: pay.period };
   if (input.sentOn) {
     p.applied_on = input.sentOn;
     p.events = [{ kind: "applied", on: input.sentOn }];
@@ -55,7 +85,7 @@ function payload(input: NewApplicationInput, slug: string) {
     p.documents = [
       {
         kind: "jd_snapshot",
-        label: "Pasted on the web",
+        label: JD_LABEL[input.jdFrom ?? "paste"],
         content: input.jd.trim(),
         mime_type: "text/markdown",
         source_url: input.url?.trim() || null,
@@ -86,6 +116,12 @@ async function createInFixture(input: NewApplicationInput, slug: string): Promis
     applied_on: null,
     uncertain: [],
     source: "web",
+    ...facts(input),
+    salary_text: input.salary?.text.trim() || null,
+    salary_min: input.salary?.text.trim() ? input.salary.min : null,
+    salary_max: input.salary?.text.trim() ? input.salary.max : null,
+    salary_currency: input.salary?.text.trim() ? input.salary.currency : null,
+    salary_period: input.salary?.text.trim() ? input.salary.period : null,
     created_at: now,
     updated_at: now,
     last_activity_at: now,
@@ -99,7 +135,7 @@ async function createInFixture(input: NewApplicationInput, slug: string): Promis
       job_id: id,
       user_id: "fixture-user",
       kind: "jd_snapshot",
-      label: "Pasted on the web",
+      label: JD_LABEL[input.jdFrom ?? "paste"],
       content: input.jd.trim(),
       storage_path: null,
       mime_type: "text/markdown",

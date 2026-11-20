@@ -28,6 +28,8 @@ export function useToast(): ToastApi {
 }
 
 const icons = { success: Check, error: TriangleAlert, info: Info };
+// The icon sits on a small chip: done is primary teal (how it turned out), errors red, info neutral.
+const chips = { success: "bg-accent-soft text-accent", error: "bg-danger-soft text-danger", info: "bg-ink/[0.06] text-ink-2" };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<Item[]>([]);
@@ -75,9 +77,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
                 exit={reduce ? { opacity: 0, transition: { duration: 0.1 } } : { opacity: 0, scale: 0.98, transition: { duration: 0.12 } }}
                 transition={{ duration: reduce ? 0.1 : 0.16, ease: "easeOut" }}
-                className="iv-glass-thick pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-[18px] py-2.5 pl-4 pr-2 text-[15px] text-ink shadow-[0_0_0_0.5px_rgba(15,23,42,0.1),0_1px_0_rgba(255,255,255,0.9)_inset,0_16px_40px_rgba(15,23,42,0.18)]"
+                className="iv-glass-thick pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-[18px] py-2.5 pl-3 pr-2 text-[15px] text-ink shadow-[0_0_0_0.5px_rgba(15,23,42,0.1),0_1px_0_rgba(255,255,255,0.9)_inset,0_16px_40px_rgba(15,23,42,0.18)]"
               >
-                <Icon aria-hidden size={18} strokeWidth={2} className={cx("shrink-0", t.kind === "error" ? "text-danger" : t.kind === "info" ? "text-ink-2" : "text-accent")} />
+                <span aria-hidden className={cx("flex size-7 shrink-0 items-center justify-center rounded-full", chips[t.kind ?? "success"])}>
+                  <Icon size={15} strokeWidth={2.25} />
+                </span>
                 <div className="min-w-0 flex-1">{t.text}</div>
                 {t.action ? (
                   <button

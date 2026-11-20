@@ -6,13 +6,15 @@ import { cx } from "./cx";
 export type ChipProps = {
   /** When set, the chip is a toggle (aria-pressed). */
   selected?: boolean;
-  tone?: "neutral" | "accent" | "caution" | "danger";
+  tone?: "neutral" | "accent" | "secondary" | "tertiary" | "caution" | "danger";
   icon?: ReactNode;
 } & ComponentProps<"button">;
 
 const tones = {
   neutral: "bg-white/70 text-ink-2 shadow-[0_0_0_0.5px_rgba(15,23,42,0.12)]",
   accent: "bg-accent-soft text-accent",
+  secondary: "bg-secondary-soft text-secondary",
+  tertiary: "bg-tertiary-soft text-tertiary",
   caution: "bg-caution-soft text-caution",
   danger: "bg-danger-soft text-danger",
 };

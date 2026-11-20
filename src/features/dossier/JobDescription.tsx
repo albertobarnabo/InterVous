@@ -1,9 +1,9 @@
 "use client";
 
-import { ChevronDown, ExternalLink } from "lucide-react";
+import { ChevronDown, ExternalLink, ScrollText } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { FIXTURE_MODE, type JobDocument } from "../../../lib/data";
-import { Button, cx } from "@/ui";
+import { Button, TONES, cx } from "@/ui";
 import { shortDate } from "./format";
 import { Section, solidClass } from "./glass";
 import { Markdown } from "./Markdown";
@@ -20,7 +20,7 @@ function OriginalLink({ href, children }: { href: string; children: string }) {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex cursor-pointer items-center gap-1 font-medium text-accent underline-offset-4 hover:underline"
+      className={cx("inline-flex cursor-pointer items-center gap-1 font-medium underline-offset-4 hover:underline", TONES.tertiary.text)}
     >
       {children}
       <ExternalLink aria-hidden size={14} />
@@ -48,7 +48,7 @@ export function JobDescription({ model, openSignal }: { model: DossierModel; ope
     else if (app.posting_live === false) text = "No copy of the job post was saved, and the post is no longer online.";
     else text = "No copy of the job post was saved.";
     return (
-      <Section id="job-description" title="Job description">
+      <Section id="job-description" title="Job description" icon={ScrollText} tone="tertiary">
         <p className="text-[16px] text-ink-2">
           {text}{" "}
           {link && app.posting_live !== false ? <OriginalLink href={link}>Open the job post</OriginalLink> : null}
@@ -62,6 +62,8 @@ export function JobDescription({ model, openSignal }: { model: DossierModel; ope
     <Section
       id="job-description"
       title="Job description"
+      icon={ScrollText}
+      tone="tertiary"
       description={
         <>
           {saved ? `Saved ${shortDate(saved, today)}.` : "Saved."}

@@ -1,7 +1,8 @@
 "use client";
 // "What kind of interview?": one tap, optional, and tapping again clears it. The choice becomes the
 // interview event's title (lib/core/interviews.mjs reads it back), so Home can show which kind of
-// interview goes well and which does not.
+// interview goes well and which does not. Interviews are news from the company, so the kinds are
+// tinted indigo (secondary); the one picked turns teal like every other selection.
 import { INTERVIEW_TYPES, interviewTypeLabel, type InterviewType } from "../../../lib/core";
 import { Chip } from "@/ui";
 
@@ -13,7 +14,7 @@ export function InterviewTypePicker({ value, onChange }: { value: InterviewType 
       </legend>
       <div className="flex flex-wrap gap-1.5">
         {INTERVIEW_TYPES.map((t) => (
-          <Chip key={t.id} selected={value === t.id} onClick={() => onChange(value === t.id ? null : t.id)}>
+          <Chip key={t.id} tone="secondary" selected={value === t.id} onClick={() => onChange(value === t.id ? null : t.id)}>
             {t.short}
           </Chip>
         ))}

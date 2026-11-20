@@ -1,18 +1,22 @@
 "use client";
 
-import { Link2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, Link2Off } from "lucide-react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { Application } from "../../../../../lib/data";
-import { Button, CompanyMark, cx } from "@/ui";
-import { glassClass } from "@/features/dossier/glass";
+import { Button, CompanyMark, TONES, cx } from "@/ui";
 import { knownCompanyNames, onCompaniesChanged } from "../_lib/companies";
 import { CompanyPicker } from "./CompanyPicker";
 
+/** Logos in the strip's stack before "+n". */
+const STACKED = 3;
+
 /**
  * Applications with no company_id whose company name has no record either: they show under no
- * company. Each one can be linked to a company (or a new one) here.
+ * company. One quiet line says how many (with their initials stacked), so it never pushes the list
+ * down; "Link" opens the list, where each one is linked to a company (or a new one).
  */
 export function UnlinkedApps({ apps }: { apps: Application[] | undefined }) {
+  const listId = useId();
   const [known, setKnown] = useState<Set<string> | null>(null);
   const [open, setOpen] = useState(false);
   const [linking, setLinking] = useState<Application | null>(null);
@@ -35,41 +39,57 @@ export function UnlinkedApps({ apps }: { apps: Application[] | undefined }) {
   const unlinked = known ? candidates.filter((a) => !known.has(String(a.company_name ?? "").trim().toLowerCase())) : [];
   if (!unlinked.length) return null;
   const n = unlinked.length;
+  const faces = [...new Set(unlinked.map((a) => a.company_name || "?"))];
 
   return (
-    <section aria-label="Applications without a company" className={cx(glassClass, "p-5")}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-3">
-          <Link2 aria-hidden size={20} strokeWidth={1.75} className="mt-0.5 shrink-0 text-accent" />
-          <div className="min-w-0">
-            <p className="text-[16px] font-semibold text-ink">
-              {n} application{n === 1 ? " has" : "s have"} no company yet
-            </p>
-            <p className="text-[15px] text-ink-2">Link {n === 1 ? "it" : "each one"} to a company so it shows here with a logo.</p>
-          </div>
-        </div>
-        {open ? null : (
-          <Button variant="secondary" onClick={() => setOpen(true)}>
-            Link {n === 1 ? "it" : "them"}
-          </Button>
-        )}
-      </div>
-      {open ? (
-        <ul className="mt-4 flex flex-col divide-y divide-[rgba(15,23,42,0.08)] rounded-[16px] bg-white/70">
-          {unlinked.map((a) => (
-            <li key={a.id} className="flex min-h-16 items-center gap-3 px-3 py-2">
-              <CompanyMark name={a.company_name || "?"} size={36} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[16px] font-medium text-ink">{a.company_name || "No company name"}</span>
-                <span className="block truncate text-[14px] text-ink-2">{a.role}</span>
-              </span>
-              <Button size="sm" variant="primary" onClick={() => setLinking(a)}>
-                Link
-              </Button>
-            </li>
+    <section aria-label="Applications without a company" className="iv-glass rounded-lg px-3 py-2 sm:px-4">
+      <div className="flex min-h-11 items-center gap-3">
+        {/* Applications are what you send: their chip is in the tertiary colour. */}
+        <span aria-hidden className={cx("flex size-8 shrink-0 items-center justify-center rounded-[10px]", TONES.tertiary.chip)}>
+          <Link2Off size={16} strokeWidth={2.25} />
+        </span>
+        <p className="min-w-0 flex-1 truncate text-small text-ink">
+          <span className="iv-num font-semibold">{n}</span> {n === 1 ? "application" : "applications"} not linked
+          <span className="text-ink-2 max-md:hidden"> to a company</span>
+        </p>
+        <span aria-hidden className="flex shrink-0 items-center max-sm:hidden">
+          {faces.slice(0, STACKED).map((name, i) => (
+            <CompanyMark key={name} name={name} size={26} className={cx("ring-2 ring-white/90", i > 0 && "-ml-2")} />
           ))}
-        </ul>
-      ) : null}
+          {faces.length > STACKED ? <span className="iv-num ml-1.5 text-caption text-ink-2">+{faces.length - STACKED}</span> : null}
+        </span>
+        <Button
+          size="sm"
+          variant="quiet"
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => setOpen((o) => !o)}
+          className="shrink-0 text-tertiary hover:text-tertiary"
+        >
+          <span className="inline-flex items-center gap-1">
+            {open ? "Hide" : "Link"}
+            <ChevronDown aria-hidden size={16} className={cx("-mr-1 transition-transform duration-150", open ? "rotate-180" : "-rotate-90")} />
+          </span>
+        </Button>
+      </div>
+      <div id={listId} hidden={!open}>
+        {open ? (
+          <ul className="mt-2 mb-1 flex flex-col divide-y divide-ink/[0.06] rounded-[16px] bg-white/70">
+            {unlinked.map((a) => (
+              <li key={a.id} className="flex min-h-16 items-center gap-3 px-3 py-2">
+                <CompanyMark name={a.company_name || "?"} size={36} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body font-medium text-ink">{a.company_name || "No company name"}</span>
+                  <span className="block truncate text-small text-ink-2">{a.role}</span>
+                </span>
+                <Button size="sm" variant="primary" onClick={() => setLinking(a)} aria-label={`Link ${a.company_name || "this application"} to a company`}>
+                  Link
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
       <CompanyPicker
         open={!!linking}
         onClose={() => setLinking(null)}

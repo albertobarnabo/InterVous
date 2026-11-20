@@ -22,6 +22,19 @@ import {
 } from './rows';
 
 export type FixtureCompany = { id: string; name: string; website: string | null; logo_url: string | null };
+/** Optional company extras a fixture may carry, so preview mode can show tags and industries. */
+export type FixtureCompanyTag = { id: string; name: string; description?: string | null };
+/** A tag on a company (and below, its About): by company_id, or by company_name for the records loadFixture adds itself. */
+export type FixtureCompanyTagMap = { company_id?: string | null; company_name?: string | null; tag_id: string };
+export type FixtureCompanyInfo = {
+    company_id?: string | null;
+    company_name?: string | null;
+    industry?: string | null;
+    headquarters?: string | null;
+    founded?: string | null;
+    employee_count?: string | null;
+    description?: string | null;
+};
 
 export type FixtureData = {
     apps: JobOverview[];
@@ -34,6 +47,10 @@ export type FixtureData = {
     proofPoints: ProofPoint[];
     contacts: Contact[];
     companies: FixtureCompany[];
+    /** Empty when the fixture has none (older fixtures): /companies then starts with no tags. */
+    companyTags: FixtureCompanyTag[];
+    companyTagMap: FixtureCompanyTagMap[];
+    companyInfo: FixtureCompanyInfo[];
     settings: UserSettings;
     today: string | null;
     /** True when the route had no fixture file and served its placeholder. */
@@ -63,6 +80,9 @@ function normalize(raw: Raw): FixtureData {
         proofPoints: arr<ProofPoint>(raw, 'proofPoints', 'proof_points'),
         contacts: arr<Contact>(raw, 'contacts'),
         companies: arr<FixtureCompany>(raw, 'companies'),
+        companyTags: arr<FixtureCompanyTag>(raw, 'companyTags', 'company_tags'),
+        companyTagMap: arr<FixtureCompanyTagMap>(raw, 'companyTagMap', 'company_tag_map'),
+        companyInfo: arr<FixtureCompanyInfo>(raw, 'companyInfo', 'company_info'),
         settings: { user_id: 'fixture-user', updated_at: new Date(0).toISOString(), ...DEFAULT_SETTINGS, ...(s ?? {}) } as UserSettings,
         today: typeof raw.today === 'string' ? raw.today : null,
         placeholder: raw.placeholder === true,

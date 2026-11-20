@@ -1,5 +1,7 @@
+import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cx } from "./cx";
+import { TONES, type Tone } from "./tone";
 
 export type PageHeaderProps = {
   /** The page title (h1). */
@@ -33,20 +35,28 @@ export type SectionProps = {
   action?: ReactNode;
   /** Heading level: 2 (default) or 3. */
   level?: 2 | 3;
+  /** An icon chip before the heading, in the colour family of what the section is about. */
+  icon?: LucideIcon;
+  tone?: Tone;
   id?: string;
   className?: string;
   children?: ReactNode;
 };
 
 /** A titled block of a page. The heading names the section in plain words. */
-export function Section({ title, description, action, level = 2, id, className, children }: SectionProps) {
+export function Section({ title, description, action, level = 2, icon: Icon, tone = "primary", id, className, children }: SectionProps) {
   const headingId = id ? `${id}-title` : undefined;
   const H = level === 2 ? "h2" : "h3";
   return (
     <section id={id} aria-labelledby={headingId} className={cx("flex flex-col gap-4", className)}>
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <H id={headingId} className={cx("text-ink", level === 2 ? "text-h3" : "text-body font-semibold")}>
+          <H id={headingId} className={cx("flex items-center gap-2.5 text-ink", level === 2 ? "text-h3" : "text-body font-semibold")}>
+            {Icon ? (
+              <span aria-hidden className={cx("flex size-8 shrink-0 items-center justify-center rounded-[10px]", TONES[tone].chip)}>
+                <Icon size={16} strokeWidth={2.25} />
+              </span>
+            ) : null}
             {title}
           </H>
           {description ? <p className="mt-1 text-small text-ink-2">{description}</p> : null}

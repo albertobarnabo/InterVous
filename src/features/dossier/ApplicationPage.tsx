@@ -3,12 +3,13 @@
 //   top      logo, company (linked company, Change company / Link a company), role, place, status,
 //            the next-step sentence and "What happened?"
 //   then     CV you sent · Job description · Your answers · History · Notes
-import { ArrowLeft, ArrowUpRight, ImagePlus, Lightbulb, SearchX, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, FileText, ImagePlus, Lightbulb, SearchX, Send, Trash2, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { formatSalary, type JobOverviewRow, type WorkMode } from "../../../lib/core";
 import { deleteApplication, useApplication, useSettings, wasDeleted } from "../../../lib/data";
-import { Button, ButtonLink, CompanyMark, ConfirmDialog, Skeleton, WAITING_FOR_RESULT, cx, useToast } from "@/ui";
+import { Button, ButtonLink, CompanyMark, ConfirmDialog, Skeleton, TONES, WAITING_FOR_RESULT, cx, useToast } from "@/ui";
 import { leftoverText } from "../applications/model";
 import { CompanyPicker } from "@/app/(app)/companies/_components/CompanyPicker";
 import { LogoDialog } from "@/app/(app)/companies/_components/LogoDialog";
@@ -60,6 +61,20 @@ function companyHref(name: string) {
   return `/companies?company=${encodeURIComponent(name)}`;
 }
 
+const WORK_MODE: Record<WorkMode, string> = { onsite: "On-site", hybrid: "Hybrid", remote: "Remote" };
+
+/** "$139K–235K a year" when the pay was read as numbers; else the words, when they are short. */
+function payLine(app: JobOverviewRow): string | null {
+  const shown = formatSalary(app);
+  // "up to £65K a year" opens its item in the line: "Up to £65K a year".
+  if (shown) return shown[0].toUpperCase() + shown.slice(1);
+  const text = app.salary_text?.trim();
+  return text && text.length <= 40 ? text : null;
+}
+
+/** One item of the facts line under the role; what you sent ("Sent 3 Nov", "CV made") carries a tertiary icon. */
+type Fact = { text: string; icon?: LucideIcon };
+
 /** The top card: who, what, where it stands, what to do next, and "What happened?". */
 function Summary({ model }: { model: DossierModel }) {
   const { app, job, derived: d, today, dossier } = model;
@@ -69,10 +84,24 @@ function Summary({ model }: { model: DossierModel }) {
   const [logo, setLogo] = useState(false);
   const waiting = statusDetail(d, today);
   const step = nextStep(d, model.settings, today);
-  const facts = [
+  const sentFact: Fact | null = d.appliedOn
+    ? { text: `Sent ${shortDate(d.appliedOn, today)}`, icon: Send }
+    : d.phase === "draft" && d.cvBuiltOn
+      ? { text: `CV made ${shortDate(d.cvBuiltOn, today)}`, icon: FileText }
+      : null;
+  const facts: Fact[] = [
     app.location?.trim() || null,
-    d.appliedOn ? `Sent ${shortDate(d.appliedOn, today)}` : d.phase === "draft" && d.cvBuiltOn ? `CV made ${shortDate(d.cvBuiltOn, today)}` : null,
-  ].filter((x): x is string => !!x);
+    // "Remote, United States" already says it.
+    app.work_mode && !(app.location ?? "").toLowerCase().includes(WORK_MODE[app.work_mode].toLowerCase()) ? WORK_MODE[app.work_mode] : null,
+    // A level ("Senior"), not the longer notes the command line keeps there.
+    app.seniority?.trim() && app.seniority.trim().length <= 30 ? app.seniority.trim() : null,
+    payLine(app),
+    app.visa_needed === true ? "Visa needed" : null,
+    sentFact,
+    d.phase === "draft" && app.closes_on ? `${app.closes_on < today ? "Closed" : "Closes"} ${shortDate(app.closes_on, today)}` : null,
+  ]
+    .filter((x): x is string | Fact => !!x)
+    .map((x) => (typeof x === "string" ? { text: x } : x));
   const postUrl = app.url?.trim() || null;
 
   return (
@@ -107,13 +136,16 @@ function Summary({ model }: { model: DossierModel }) {
         {facts.length || postUrl ? (
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] text-ink-2">
             {facts.map((f, i) => (
-              <span key={f} className="inline-flex items-center gap-2">
+              <span key={f.text} className="inline-flex items-center gap-2">
                 {i > 0 ? (
                   <span aria-hidden className="text-ink-3">
                     ·
                   </span>
                 ) : null}
-                {f}
+                <span className="inline-flex items-center gap-1.5">
+                  {f.icon ? <f.icon aria-hidden size={15} strokeWidth={2} className={TONES.tertiary.text} /> : null}
+                  {f.text}
+                </span>
               </span>
             ))}
             {postUrl ? (
@@ -123,7 +155,12 @@ function Summary({ model }: { model: DossierModel }) {
                     ·
                   </span>
                 ) : null}
-                <a href={postUrl} target="_blank" rel="noopener noreferrer" className="inline-flex cursor-pointer items-center gap-0.5 font-medium text-accent underline-offset-4 hover:underline">
+                <a
+                  href={postUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cx("inline-flex cursor-pointer items-center gap-0.5 font-medium underline-offset-4 hover:underline", TONES.tertiary.text)}
+                >
                   Job post
                   <ArrowUpRight aria-hidden size={15} />
                   <span className="sr-only">(opens in a new tab)</span>
@@ -135,14 +172,16 @@ function Summary({ model }: { model: DossierModel }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <StatusPill phase={d.awaitingResult ? "applied" : d.phase} label={d.awaitingResult ? WAITING_FOR_RESULT : undefined} />
+        <StatusPill phase={d.awaitingResult ? "interviewing" : d.phase} label={d.awaitingResult ? WAITING_FOR_RESULT : undefined} />
         {waiting ? <span className="text-[15px] text-ink-2">{waiting}</span> : null}
       </div>
 
       {step ? (
-        <div className="flex items-start gap-3 rounded-[16px] bg-[color-mix(in_srgb,var(--accent)_9%,white)] px-4 py-3.5">
-          <Lightbulb aria-hidden size={20} strokeWidth={1.75} className="mt-0.5 shrink-0 text-accent" />
-          <p className="text-[16px] leading-6 text-ink">
+        <div className={cx("flex items-start gap-3 rounded-[16px] px-4 py-3.5", TONES.primary.soft)}>
+          <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-white text-accent shadow-[0_1px_2px_rgba(15,23,42,0.08)]">
+            <Lightbulb size={16} strokeWidth={2.25} />
+          </span>
+          <p className="pt-1 text-[16px] leading-6 text-ink">
             <span className="font-semibold">Next step: </span>
             {step}
           </p>

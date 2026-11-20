@@ -22,7 +22,7 @@ export type WorkMode = 'onsite' | 'hybrid' | 'remote';
 export type Source = 'web' | 'cli' | 'import';
 export type SalaryPeriod = 'year' | 'month' | 'day' | 'hour';
 export type DocumentKind = 'cv_pdf' | 'cv_source' | 'jd_snapshot' | 'cover_letter' | 'other';
-export type ListGroupId = 'interviews' | 'waiting' | 'not_sent' | 'closed' | 'older';
+export type ListGroupId = 'interviews' | 'result' | 'waiting' | 'not_sent' | 'closed' | 'older';
 export type BoardColumnId = 'draft' | 'applied' | 'screening' | 'interviewing' | 'offer' | 'closed';
 /** What the sample-size rule allows for a denominator (stats.mjs). */
 export type Display = 'counts' | 'range' | 'percent';
@@ -77,6 +77,7 @@ export interface JobOverviewRow {
   // jobs columns that are NOT in job_overview; merge them in where needed (I10 needs salary_*)
   posting_checked_at?: Timestamp | null;
   work_mode?: WorkMode | null;
+  seniority?: string | null;
   channel_detail?: string | null;
   salary_text?: string | null;
   salary_min?: number | string | null;
@@ -235,7 +236,7 @@ export const LIST_GROUPS: readonly ListGroup[];
 /** Group by phase alone; use listGroupOf(derived) to honour the campaign window ('older'). */
 export function phaseGroup(p: string | null | undefined): ListGroupId;
 
-export type StatusGroupId = 'waiting' | 'interviews' | 'not_sent' | 'closed';
+export type StatusGroupId = 'waiting' | 'interviews' | 'result' | 'not_sent' | 'closed';
 export interface StatusGroup { id: StatusGroupId; label: string; short: string; phases: Phase[] }
 /** Home's four tiles and the Applications filter: Waiting for a reply, Interviews, Not sent yet, Closed. By phase alone. */
 export const STATUS_GROUPS: readonly StatusGroup[];
@@ -909,3 +910,234 @@ export interface AnalyticsResult {
   howCounted: string;
 }
 export function computeAnalytics(input: CoreInput, opts?: AnalyticsOptions): AnalyticsResult;
+
+// posting.mjs: reading a job post without an AI model
+export interface Salary {
+  /** As written: "$139,200 - $235,200 USD", "€4,982 net per month". */
+  text: string;
+  min: number | null;
+  max: number | null;
+  currency: string | null;
+  period: SalaryPeriod | null;
+}
+export interface Seniority {
+  /** "Senior", "Senior / Staff", "Intern"... */
+  level: string;
+  /** Where it was read: the title, the years asked, or an internship's employment type. */
+  from: 'title' | 'years' | 'type';
+}
+export type Sponsorship = 'offered' | 'not_offered';
+export interface PostingFields {
+  workMode: WorkMode | null;
+  seniority: Seniority | null;
+  yearsRequired: number | null;
+  salary: Salary | null;
+  closesOn: DateString | null;
+  sponsorship: Sponsorship | null;
+}
+export interface Posting extends PostingFields {
+  company: string;
+  role: string;
+  location: string;
+  countryCode: string | null;
+  /** The JobPosting's own description (HTML), when it has one. */
+  description: string | null;
+}
+export interface PageParts {
+  url: string;
+  blocks?: unknown[];
+  meta?: { title?: string; ogTitle?: string; ogSiteName?: string; ogDescription?: string };
+  heading?: string;
+  text?: string;
+  today: DateString;
+}
+export function decodeEntities(s: string): string;
+export function countryCodeOf(location: string | null | undefined): string | null;
+export function jobPostingsIn(blocks: unknown[]): Record<string, unknown>[];
+export function splitTitle(raw: string | null | undefined, company?: string | null): { role: string; company: string; place: string };
+export function workModeOf(p: { title?: string; place?: string; text?: string; remote?: boolean }): WorkMode | null;
+export function seniorityOf(p: { title?: string; years?: number | null; internship?: boolean }): Seniority | null;
+export function yearsRequiredOf(text: string | null | undefined): number | null;
+export function salaryOf(text: string | null | undefined, opts?: { field?: boolean }): Salary | null;
+export function closingDateOf(text: string | null | undefined, today: DateString): DateString | null;
+export function sponsorshipOf(text: string | null | undefined): Sponsorship | null;
+export function visaFromHistory(
+  apps: ReadonlyArray<{ country_code?: string | null; visa_needed?: boolean | null }>,
+  countryCode: string | null | undefined,
+): { needed: boolean; count: number } | null;
+export function fieldsFromText(text: string | null | undefined, p: { role?: string; location?: string; today: DateString }): PostingFields;
+export function readPosting(page: PageParts): Posting;
+
+// board.mjs: the numbers Home draws
+export const BOARD_MAX_WEEKS: number;
+export const BOARD_AHEAD_DAYS: number;
+export const BOARD_MAX_UPCOMING: number;
+export interface BoardOptions {
+  /** The weeks drawn: since settings.campaign_start (default), or since the first send. */
+  window?: 'campaign' | 'all';
+}
+export interface Board {
+  today: DateString;
+  /** This week, Monday to Sunday, against settings.weekly_target. */
+  week: {
+    start: DateString;
+    days: Array<{ date: DateString; sent: number; ahead: boolean; today: boolean }>;
+    sent: number;
+    target: number | null;
+    toGo: number | null;
+  };
+  /** Applications sent per week, oldest first; the last is this week. */
+  weeks: Array<{ start: DateString; sent: number; current: boolean }>;
+  olderWeeks: number;
+  /** Week of the search since settings.campaign_start (1 = its first week). */
+  campaignWeek: number | null;
+  upcoming: Array<{ id: number; slug: string | null; company: string; role: string; on: DateString; inDays: number; type: InterviewType | null; label: string }>;
+  moreUpcoming: number;
+  awaiting: Array<{ id: number; slug: string | null; company: string; role: string; since: DateString; days: number }>;
+  groups: Array<{ id: StatusGroupId; label: string; short: string; count: number; ids: number[] }>;
+}
+export function buildBoard(input: CoreInput, opts?: BoardOptions): Board;
+
+// today.mjs: the rules the Today queue and the Applications list share
+export const OUTCOME_MISSING_DAYS: number;
+export function interviewSoon(d: Pick<Derived, 'nextInterviewOn'>, today: DateString): boolean;
+export function followUpDue(d: Derived, settings: Pick<UserSettings, 'follow_up_after_days' | 'no_reply_after_days'>, today: DateString): boolean;
+export function likelyNoReply(d: Derived, settings: Pick<UserSettings, 'no_reply_after_days' | 'mature_after_days'>): boolean;
+
+// pipeline.mjs: what the Applications list draws
+export const RESULT_CLOCK_DAYS: number;
+export const CLOSES_SOON_DAYS: number;
+export type WaitBucket = 'wait' | 'follow_up' | 'likely_closed';
+export function waitBucket(days: number | null | undefined, settings: Pick<UserSettings, 'follow_up_after_days' | 'no_reply_after_days'>): WaitBucket | null;
+export interface Clock {
+  /** reply: since sending · result: since the last interview · closes: days left on a draft's post · draft: since the CV was made */
+  kind: 'reply' | 'result' | 'closes' | 'draft';
+  days: number;
+  max: number;
+  ticks: Array<{ at: number; title: string }>;
+  bucket: WaitBucket | null;
+  late: boolean;
+}
+export function clockOf(d: Derived, settings: Pick<UserSettings, 'follow_up_after_days' | 'no_reply_after_days' | 'draft_stale_after_days'>, today: DateString): Clock | null;
+export type NextStep = 'prepare' | 'mark_no_reply' | 'follow_up';
+export function nextStepOf(d: Derived, settings: Pick<UserSettings, 'follow_up_after_days' | 'no_reply_after_days' | 'mature_after_days'>, today: DateString): NextStep | null;
+export interface GroupHints {
+  interviews: { next: { on: DateString; inDays: number; company: string } | null; offers: number };
+  result: { longestDays: number | null };
+  waiting: { nudge: number; likelyClosed: number };
+  not_sent: { closingSoon: number };
+  closed: { reachedInterview: number };
+}
+export function groupHints(ds: Derived[], settings: Pick<UserSettings, 'follow_up_after_days' | 'no_reply_after_days' | 'mature_after_days'>, today: DateString): GroupHints;
+export interface RoundMark {
+  on: DateString;
+  type: InterviewType | null;
+  label: string;
+  state: 'done' | 'today' | 'booked';
+}
+export function roundMarks(d: Derived, today: DateString): RoundMark[];
+
+// companies.mjs: what the Companies page draws and filters by
+/** The best standing of a company's applications; 'none' when it has none. */
+export type CompanyStanding = 'offer' | 'interviews' | 'result' | 'waiting' | 'not_sent' | 'closed' | 'none';
+export type CompanyGap = 'logo' | 'careers';
+/** The rail's standings, best first; `phase` is the phase whose colour marks each. 'none' is not listed. */
+export const COMPANY_STANDINGS: ReadonlyArray<{ id: Exclude<CompanyStanding, 'none'>; label: string; phase: Phase }>;
+/** 0 for an offer up to 6 for 'none'; an unknown value sorts last. */
+export function standingRank(standing: string): number;
+/** One application's standing: 'offer', else its status group. Orders a company's dots. */
+export function standingOf(d: Pick<Derived, 'phase' | 'awaitingResult'>): Exclude<CompanyStanding, 'none'>;
+export interface CompanyRecord {
+  total: number;
+  /** Sent (not a draft, not skipped). */
+  sent: number;
+  /** They answered: a reply, an interview, an offer or a rejection. */
+  replied: number;
+  interviewed: number;
+  /** The phase offer, or an offer event. */
+  offers: number;
+  standing: CompanyStanding;
+  /** The latest event, send or CV day across its applications. */
+  lastOn: DateString | null;
+  /** The soonest interview ahead, for the row's date leaf. */
+  nextInterviewOn: DateString | null;
+  /** The application that sets the standing (ties: most recently active, then newest), for the status pill. */
+  lead: { id: number; phase: Phase } | null;
+}
+export type CompanyRecordInput = Pick<Derived,
+  'id' | 'phase' | 'awaitingResult' | 'sent' | 'responded' | 'interviewed' | 'offered' | 'lastEventOn' | 'appliedOn' | 'cvBuiltOn' | 'nextInterviewOn'>;
+export function companyRecord(derived: ReadonlyArray<CompanyRecordInput> | null | undefined): CompanyRecord;
+/** A company as the page filters and sorts it, built from its row, tags, About industry and record. */
+export interface CompanyRowModel {
+  id: string;
+  name: string;
+  tags: ReadonlyArray<{ id: string; name: string }>;
+  hasLogo: boolean;
+  /** A careers or website link is set. */
+  hasCareers: boolean;
+  /** company_info.industry as written; industryKey reads it. */
+  industry: string | null;
+  record: CompanyRecord;
+}
+/**
+ * The rail's and the search box's filters; any field may be left out. Any of the picks inside a facet,
+ * every facet at once. Tags: any of `tagIds`, or no tag when `untagged` (one facet). Standing: any of
+ * `standing`. Gaps: each is its own filter, so both on means both missing (as the server's `.is()` per gap).
+ * The search matches the name, ignoring case.
+ */
+export interface CompanyFilters {
+  q?: string;
+  tagIds?: readonly string[];
+  untagged?: boolean;
+  standing?: readonly string[];
+  missing?: readonly CompanyGap[];
+}
+export function matchesCompany(row: CompanyRowModel, f: CompanyFilters | null | undefined): boolean;
+export interface FacetCounts {
+  /** By tag id; a tag no company here carries is absent (read `?? 0`). */
+  tags: Record<string, number>;
+  untagged: number;
+  /** Every standing, 0 included. */
+  standing: Record<CompanyStanding, number>;
+  noLogo: number;
+  noCareers: number;
+  /** Companies passing every filter (the phone sheet's "Show 12 companies"). */
+  total: number;
+}
+/** Each facet counted with every other filter applied but not its own; the search narrows them all. */
+export function facetCounts(rows: ReadonlyArray<CompanyRowModel>, f: CompanyFilters | null | undefined): FacetCounts;
+/** 'live': best standing, then most recently active, then name. 'az': name, ignoring case. A new array. */
+export function sortCompanies<T extends Pick<CompanyRowModel, 'id' | 'name' | 'record'>>(rows: ReadonlyArray<T>, sort: 'live' | 'az'): T[];
+/** First part before , ; / & or |, trimmed and title-cased; null when empty. */
+export function industryKey(text: string | null | undefined): string | null;
+export interface TagSuggestion {
+  /** The existing tag's spelling when one matches, else the industry part. */
+  name: string;
+  /** Set when a tag of that name exists. */
+  tagId?: string;
+}
+/** At most 2 tags the industry suggests; [] once any of them is on the company. */
+export function suggestTags(
+  industry: string | null | undefined,
+  tags: ReadonlyArray<{ id: string; name: string }> | null | undefined,
+  assignedIds: Iterable<string> | null | undefined,
+): TagSuggestion[];
+export interface IndustrySuggestion {
+  name: string;
+  tagId?: string;
+  /** The companies of that industry not carrying its tag yet (2 or more). */
+  ids: string[];
+}
+/** Industries with 2+ companies not carrying their tag, most first. `industries` (id → text) overrides each row's own. */
+export function industrySuggestions(
+  rows: ReadonlyArray<Pick<CompanyRowModel, 'id' | 'tags' | 'industry'>>,
+  industries: ReadonlyMap<string, string | null | undefined> | Readonly<Record<string, string | null | undefined>> | null | undefined,
+  tags: ReadonlyArray<{ id: string; name: string }> | null | undefined,
+): IndustrySuggestion[];
+/**
+ * The id after `currentId`. When it has dropped out of `ids`, the one now at its old place (from
+ * `before`, the list as it stood when it was opened); without `before`, the first. null at the end.
+ */
+export function nextAfter<T>(ids: ReadonlyArray<T>, currentId: T, before?: ReadonlyArray<T> | null): T | null;
+/** The mirror of nextAfter: the id before, or the nearest still here before its old place. */
+export function prevBefore<T>(ids: ReadonlyArray<T>, currentId: T, before?: ReadonlyArray<T> | null): T | null;

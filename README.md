@@ -41,7 +41,7 @@ A job search is dozens of applications, each with its own CV, its own thread, an
 - **📄 The CV you sent, and who answered.** Every application keeps the exact CV and job post it went with, a timeline of replies / interviews / silences, the questions you answered, and the "fit items" the posting asked for. Open one application and the whole story is on one page.
 - **📊 Statistics that won't lie to you.** Response‑ and interview‑rates run through [Wilson confidence intervals](https://en.wikipedia.org/wiki/Binomial_proportion_confidence_interval#Wilson_score_interval) with real sample‑size floors: no percentage below _n=20_, no group comparison without _n≥10_ and non‑overlapping intervals, no median under 5 values. Small numbers are shown as counts, never as misleading rates.
 - **⌨️ Keyboard‑first, ⌘K everywhere.** A command palette jumps to any application, company or action and runs inline mini‑forms ("mark as sent", "log a reply") without leaving it. Vim‑style chords (`g h`, `g a`, `g c`, `n`, `/`, `?`) move you around without touching the mouse.
-- **🤖 Add a job from a link — with your own AI keys.** Paste a posting URL and InterVous scrapes it (behind a hardened SSRF guard) and extracts the company, role and location with the model _you_ choose — OpenAI, DeepSeek or Mistral. You review what it found before anything is saved.
+- **🔗 Add a job from a link — no AI model needed.** Paste a posting URL and InterVous reads it (behind a hardened SSRF guard): company, role, location, work mode, seniority, pay, closing date and visa sponsorship, from the schema.org `JobPosting` job boards embed, the page title, and the posting's own words. With a Tavily key it also reads pages that need JavaScript. It keeps a copy of the post, guesses whether you need a visa from your other applications in that country, and you review everything before it's saved.
 - **🏢 Company research & automatic logos.** With a Tavily key, one tap enriches a company (description, industry, HQ, founded, employees) and finds its website and logo by scraping favicons / apple‑touch‑icons with a Google fallback. Nothing is stored until you confirm it.
 - **🔐 Your keys never touch the browser.** API keys live only in the database (row‑level‑secured) and are read **server‑side**, authenticated by your Supabase access token. The client only ever learns _whether_ a key is saved — never its value.
 - **🎨 Calm by design, accessible by gate.** An Apple‑style glass UI over a soft teal backdrop, light‑mode only on purpose, with a contrast checker wired into `npm run lint` that **fails the build** on any text/background pair below 4.5:1.
@@ -111,7 +111,7 @@ Because the rules live in one tested place, the web app, the CLI and the Postgre
 
 ## 🔐 Security model
 
-- **Keys are server‑only.** Per‑user provider keys live in the RLS‑protected `keys` table — never in env vars, never sent from the browser into an API call. Each protected route calls `serverKeys.getUserAndKeys()`, which reads your `Authorization: Bearer` token, builds a Supabase client that runs as _you_, authenticates, and reads your own key row. Keys are used and discarded; `keys-status` returns only `{ open_ai, deep_seek, mistral, tavily }` booleans.
+- **Keys are server‑only.** Per‑user provider keys live in the RLS‑protected `keys` table — never in env vars, never sent from the browser into an API call. Each protected route calls `serverKeys.getUserAndKeys()`, which reads your `Authorization: Bearer` token, builds a Supabase client that runs as _you_, authenticates, and reads your own key row. Keys are used and discarded; `keys-status` returns only booleans for which keys are saved.
 - **Row‑Level Security everywhere.** Every table is own‑rows by `auth.uid()`; the `job_overview` read model is a `security_invoker` view so RLS still applies through it.
 - **A real SSRF guard.** The job scraper only fetches user‑supplied URLs through `safeFetch` — http/https and ports 80/443 only, DNS‑resolved and blocked against private / loopback / link‑local / metadata ranges, connection pinned to the vetted address, ≤3 re‑checked redirects, and 2 MB / 10 s caps.
 - **Private documents.** CV files live in a private Supabase bucket served only through 10‑minute signed URLs; avatars and logos are public‑read but writes are locked to the owner's folder. Raster‑only logo uploads (no script‑carrying SVGs).
@@ -127,8 +127,7 @@ Because the rules live in one tested place, the web app, the CLI and the Postgre
 | **Styling** | Tailwind CSS `v4` (CSS‑first, no config file) · Apple‑style glass · Geist · `motion` |
 | **UI primitives** | Headless UI · lucide‑react · `@dnd-kit` (drag‑and‑drop board) · a hand‑rolled `src/ui` catalogue |
 | **Backend** | Supabase — Postgres + Auth + Storage + Realtime, Row‑Level Security |
-| **AI (bring your own key)** | OpenAI `gpt-3.5-turbo` · DeepSeek `deepseek-chat` · Mistral `mistral-medium-latest` |
-| **Web research** | Tavily (company enrichment + logo discovery) |
+| **Web research** | Tavily, with your own key (company enrichment, logo discovery, job pages that need JavaScript) |
 | **Scraping** | `cheerio` + `turndown`, native `fetch` behind an SSRF guard |
 | **Docs / PDF** | `pdfjs-dist` (CV viewer) · `react-markdown` + `remark-gfm` |
 | **Testing** | Node's built‑in `node:test` · a dockerised SQL migration harness · a contrast linter |
@@ -165,7 +164,7 @@ Then open **<http://localhost:3000/intervous>** (note the `/intervous` base path
    ```bash
    npm run dev
    ```
-4. In **Settings → API keys**, add any provider keys you want (OpenAI / DeepSeek / Mistral for job‑link reading, Tavily for company research). They're stored in your `keys` table, not in env.
+4. Optionally, in **Settings → API keys**, add a Tavily key (company research, and job pages that need JavaScript). It's stored in your `keys` table, not in env.
 
 ### Scripts
 

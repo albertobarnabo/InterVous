@@ -35,6 +35,20 @@
   --accent-hover: #1F7A7A;
   --accent-ink: #FFFFFF;
   --accent-soft: #E1F0EE;
+  /* Three families, each with a meaning on Home: primary (teal) what to do and how it turns out,
+     secondary (indigo) interviews, tertiary (orange) your sending. The plain token is for text and
+     solid fills (white on it); -soft is its tint; -vivid is for chart marks only (never text). The
+     three vivid marks pass the dataviz palette checks together (lightness, chroma, colour-blind
+     separation, contrast against the surface). */
+  --accent-vivid: #009688;
+  --secondary: #4B4BC4;
+  --secondary-ink: #FFFFFF;
+  --secondary-soft: #ECEDFE;
+  --secondary-vivid: #5B5BD6;
+  --tertiary: #A84A18;
+  --tertiary-ink: #FFFFFF;
+  --tertiary-soft: #FDEEE4;
+  --tertiary-vivid: #D9692E;
   --danger: #B3261E;
   --danger-soft: #FCE8E6;
 
@@ -117,6 +131,15 @@
   --color-accent-hover: var(--accent-hover);
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-vivid: var(--accent-vivid);
+  --color-secondary: var(--secondary);
+  --color-secondary-ink: var(--secondary-ink);
+  --color-secondary-soft: var(--secondary-soft);
+  --color-secondary-vivid: var(--secondary-vivid);
+  --color-tertiary: var(--tertiary);
+  --color-tertiary-ink: var(--tertiary-ink);
+  --color-tertiary-soft: var(--tertiary-soft);
+  --color-tertiary-vivid: var(--tertiary-vivid);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-caution: var(--caution-fg);

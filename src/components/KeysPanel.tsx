@@ -10,11 +10,14 @@ import { setApiKeys, type KeyField, type KeysStatus } from "../../lib/keyService
 import { Button, IconButton, Tag, cx, useToast } from "@/ui";
 import { controlClass } from "@/ui/Field";
 
+// "From link" reads job posts with no AI model, so only Tavily is asked for. Keys saved earlier for
+// OpenAI, DeepSeek or Mistral stay in the keys table, unused.
 export const KEY_PROVIDERS: { field: KeyField; label: string; description: string }[] = [
-  { field: "open_ai", label: "OpenAI", description: "Reads job postings for “From link” (GPT 3.5 Turbo)." },
-  { field: "deep_seek", label: "DeepSeek", description: "Reads job postings for “From link”." },
-  { field: "mistral", label: "Mistral", description: "Reads job postings for “From link”." },
-  { field: "tavily", label: "Tavily", description: "Web search for company Auto-fill." },
+  {
+    field: "tavily",
+    label: "Tavily",
+    description: "Reads the job pages a server cannot (ones that need JavaScript, or turn servers away) and fills in companies.",
+  },
 ];
 
 type KeysFormProps = {

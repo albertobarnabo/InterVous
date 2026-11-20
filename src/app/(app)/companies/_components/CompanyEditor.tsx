@@ -1,20 +1,18 @@
 "use client";
 
-import { Check, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Briefcase, Check, Globe, Pencil, Plus, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { companyCore, linkFrom } from "../../../../../lib/core";
-import { Button, Callout, Chip, CompanyMark, ConfirmDialog, Dialog, Field, IconButton, Input, useToast } from "@/ui";
+import { Button, Callout, Chip, CompanyMark, Dialog, Field, Input, TONES, useToast } from "@/ui";
 import { controlClass } from "@/ui/Field";
 import { cx } from "@/ui/cx";
 import {
   createCompany,
   createTag,
-  deleteTag,
   findCompanyByName,
   listTags,
   normalizeWebsite,
-  renameTag,
   researchCompany,
   saveCompanyInfo,
   saveLogo,
@@ -23,6 +21,7 @@ import {
   type CompanyWithTags,
   type ResearchResult,
 } from "../_lib/companies";
+import { TagManager } from "./TagManager";
 
 type Props = {
   open: boolean;
@@ -50,7 +49,8 @@ const FACTS = [
 const hasInfo = (r: ResearchResult | null) => !!r && [r.description, ...FACTS.map(([k]) => r[k])].some((v) => v?.trim());
 
 /**
- * Add or edit a company: name, careers website and tags (with tag create, rename and delete). A new one
+ * Add or edit a company: name, careers website and tags (made here; renamed and deleted in the
+ * TagManager, since a tag is shared by every account and every company that has it). A new one
  * can be filled in from the web first, from its website or its name, through the same Tavily auto-fill
  * as the company's About section. The logo has its own dialog.
  */
@@ -221,8 +221,10 @@ export function CompanyEditor({ open, company, initialName = "", tavily = false,
     >
       {adding ? (
         <section aria-labelledby="fill-from-web" className="mb-5 rounded-2xl bg-white/60 p-4 shadow-[0_0_0_0.5px_rgba(15,23,42,0.1)]">
-          <h3 id="fill-from-web" className="flex items-center gap-1.5 text-[15px] font-semibold text-ink">
-            <Sparkles aria-hidden size={16} className="text-accent" />
+          <h3 id="fill-from-web" className="flex items-center gap-2 text-[15px] font-semibold text-ink">
+            <span aria-hidden className={cx("flex size-7 shrink-0 items-center justify-center rounded-[9px]", TONES.primary.chip)}>
+              <Sparkles size={15} strokeWidth={2.25} />
+            </span>
             Fill in from the web
           </h3>
           <p className="mt-0.5 text-[14px] text-ink-2">Paste their website or type their name: Auto-fill finds the name, careers website, logo and what they do.</p>
@@ -247,7 +249,7 @@ export function CompanyEditor({ open, company, initialName = "", tavily = false,
               data-autofocus={tavily || undefined}
               className={cx(controlClass, "h-11 min-w-0 flex-1 text-[16px]")}
             />
-            <Button type="submit" icon={Sparkles} loading={researching} disabled={!tavily || !lookup.trim()}>
+            <Button type="submit" icon={Sparkles} loading={researching} disabled={!tavily || !lookup.trim()} className="[&>svg]:text-accent">
               {researching ? "Searching…" : "Auto-fill"}
             </Button>
           </form>
@@ -311,7 +313,16 @@ export function CompanyEditor({ open, company, initialName = "", tavily = false,
             Companies are shared by all your applications, so it is not added twice.
           </Callout>
         ) : null}
-        <Field label="Careers website" hint="Where they post their jobs. Optional: Auto-fill can find it.">
+        <Field
+          label={
+            // The briefcase in the tertiary colour: you send your applications there.
+            <span className="inline-flex items-center gap-1.5">
+              <Briefcase aria-hidden size={14} strokeWidth={2} className={TONES.tertiary.text} />
+              Careers website
+            </span>
+          }
+          hint="Where they post their jobs. Optional: Auto-fill can find it."
+        >
           <Input value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="acme.com/careers" inputMode="url" autoComplete="off" className="h-11 text-[16px]" />
         </Field>
       </form>
@@ -319,8 +330,11 @@ export function CompanyEditor({ open, company, initialName = "", tavily = false,
       {adding && found && hasInfo(found) ? (
         <section aria-labelledby="found-on-web" className="mt-4 rounded-2xl bg-white/60 p-4 shadow-[0_0_0_0.5px_rgba(15,23,42,0.1)]">
           <div className="flex items-start justify-between gap-3">
-            <h3 id="found-on-web" className="text-[15px] font-semibold text-ink">
-              About {found.name?.trim() || name.trim() || "them"}
+            <h3 id="found-on-web" className="flex min-w-0 items-center gap-2 text-[15px] font-semibold text-ink">
+              <span aria-hidden className={cx("flex size-7 shrink-0 items-center justify-center rounded-[9px]", TONES.primary.chip)}>
+                <Globe size={15} strokeWidth={2.25} />
+              </span>
+              <span className="min-w-0">About {found.name?.trim() || name.trim() || "them"}</span>
             </h3>
             <Button size="sm" variant="quiet" onClick={() => setFound(null)}>
               Don&apos;t use this
@@ -350,86 +364,81 @@ export function CompanyEditor({ open, company, initialName = "", tavily = false,
         <div className="flex items-center justify-between gap-2">
           <legend className="text-[15px] font-medium text-ink">Tags</legend>
           {tags.length ? (
-            <Button size="sm" variant="quiet" icon={managing ? Check : Pencil} onClick={() => setManaging((m) => !m)}>
-              {managing ? "Done" : "Rename or delete tags"}
+            <Button size="sm" variant="quiet" icon={Pencil} onClick={() => setManaging(true)}>
+              Rename or delete tags
             </Button>
           ) : null}
         </div>
-        {managing ? (
-          <ul className="mt-2 flex flex-col gap-1.5">
-            {tags.map((t) => (
-              <TagRow
-                key={t.id}
-                tag={t}
-                onRenamed={(nt) => setTags((xs) => xs.map((x) => (x.id === nt.id ? nt : x)).sort((a, b) => a.name.localeCompare(b.name)))}
-                onDeleted={() => {
-                  setTags((xs) => xs.filter((x) => x.id !== t.id));
-                  setSelected((s) => s.filter((x) => x !== t.id));
-                }}
-              />
+        {chosen.length ? (
+          <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Chosen tags">
+            {chosen.map((t) => (
+              <Chip key={t.id} selected onClick={() => toggle(t.id)}>
+                <Check aria-hidden size={14} />
+                {t.name}
+              </Chip>
             ))}
-          </ul>
-        ) : (
-          <>
-            {chosen.length ? (
-              <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Chosen tags">
-                {chosen.map((t) => (
-                  <Chip key={t.id} selected onClick={() => toggle(t.id)}>
-                    <Check aria-hidden size={14} />
-                    {t.name}
-                  </Chip>
-                ))}
-              </div>
-            ) : null}
-            <form
-              className="mt-3 flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void addTag();
-              }}
-            >
-              <label htmlFor="tag-search" className="sr-only">
-                Find or add a tag
-              </label>
-              <input
-                id="tag-search"
-                value={tagQuery}
-                onChange={(e) => setTagQuery(e.target.value)}
-                placeholder={tags.length ? "Find or add a tag, e.g. Fintech" : "New tag, e.g. Fintech"}
-                autoComplete="off"
-                className={cx(controlClass, "h-11 min-w-0 flex-1 text-[16px]")}
-              />
-              {q && !exact ? (
-                <Button type="submit" icon={Plus}>
-                  Add “{tagQuery.trim()}”
-                </Button>
-              ) : null}
-            </form>
-            {tags.length === 0 ? <p className="mt-2 text-[15px] text-ink-2">No tags yet. Type one above to make it.</p> : null}
-            {shownOthers.length ? (
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {shownOthers.map((t) => (
-                  <Chip
-                    key={t.id}
-                    onClick={() => {
-                      toggle(t.id);
-                      setTagQuery("");
-                    }}
-                  >
-                    {t.name}
-                  </Chip>
-                ))}
-              </div>
-            ) : q && exact && selected.includes(exact.id) ? (
-              <p className="mt-2 text-[14px] text-ink-2">{exact.name} is already chosen.</p>
-            ) : null}
-            {!q && !allTags && others.length > TAGS_SHOWN ? (
-              <Button size="sm" variant="quiet" className="mt-2" onClick={() => setAllTags(true)}>
-                Show all {others.length} tags
-              </Button>
-            ) : null}
-          </>
-        )}
+          </div>
+        ) : null}
+        <form
+          className="mt-3 flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void addTag();
+          }}
+        >
+          <label htmlFor="tag-search" className="sr-only">
+            Find or add a tag
+          </label>
+          <input
+            id="tag-search"
+            value={tagQuery}
+            onChange={(e) => setTagQuery(e.target.value)}
+            placeholder={tags.length ? "Find or add a tag, e.g. Fintech" : "New tag, e.g. Fintech"}
+            autoComplete="off"
+            className={cx(controlClass, "h-11 min-w-0 flex-1 text-[16px]")}
+          />
+          {q && !exact ? (
+            <Button type="submit" icon={Plus}>
+              Add “{tagQuery.trim()}”
+            </Button>
+          ) : null}
+        </form>
+        {tags.length === 0 ? <p className="mt-2 text-[15px] text-ink-2">No tags yet. Type one above to make it.</p> : null}
+        {shownOthers.length ? (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {shownOthers.map((t) => (
+              <Chip
+                key={t.id}
+                onClick={() => {
+                  toggle(t.id);
+                  setTagQuery("");
+                }}
+              >
+                {t.name}
+              </Chip>
+            ))}
+          </div>
+        ) : q && exact && selected.includes(exact.id) ? (
+          <p className="mt-2 text-[14px] text-ink-2">{exact.name} is already chosen.</p>
+        ) : null}
+        {!q && !allTags && others.length > TAGS_SHOWN ? (
+          <Button size="sm" variant="quiet" className="mt-2" onClick={() => setAllTags(true)}>
+            Show all {others.length} tags
+          </Button>
+        ) : null}
+        <TagManager
+          open={managing}
+          onClose={() => {
+            setManaging(false);
+            // Renamed tags show their new names; a deleted one leaves the chosen ones.
+            listTags()
+              .then((ts) => {
+                setTags(ts);
+                setSelected((sel) => sel.filter((id) => ts.some((t) => t.id === id)));
+              })
+              .catch(() => undefined);
+          }}
+        />
       </fieldset>
 
       {error ? (
@@ -438,70 +447,5 @@ export function CompanyEditor({ open, company, initialName = "", tavily = false,
         </p>
       ) : null}
     </Dialog>
-  );
-}
-
-function TagRow({ tag, onRenamed, onDeleted }: { tag: CompanyTag; onRenamed: (t: CompanyTag) => void; onDeleted: () => void }) {
-  const { show } = useToast();
-  const [draft, setDraft] = useState(tag.name);
-  const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const changed = draft.trim() && draft.trim() !== tag.name;
-
-  const rename = async () => {
-    if (!changed) return;
-    setBusy(true);
-    try {
-      onRenamed(await renameTag(tag.id, draft.trim()));
-      show({ text: `Renamed to ${draft.trim()}` });
-    } catch (e) {
-      show({ kind: "error", text: e instanceof Error ? e.message : "The tag was not renamed." });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <li className="flex items-center gap-1.5">
-      <label htmlFor={`tag-${tag.id}`} className="sr-only">
-        Name of tag {tag.name}
-      </label>
-      <input
-        id={`tag-${tag.id}`}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            void rename();
-          }
-        }}
-        disabled={busy}
-        className={cx(controlClass, "h-11 text-[16px]")}
-      />
-      <IconButton label={`Save the new name of ${tag.name}`} icon={Check} disabled={!changed || busy} onClick={rename} />
-      <IconButton label={`Delete tag ${tag.name}`} icon={Trash2} disabled={busy} onClick={() => setConfirming(true)} />
-      <ConfirmDialog
-        open={confirming}
-        onClose={() => setConfirming(false)}
-        title={`Delete the tag “${tag.name}”?`}
-        body="It is removed from every company that has it. The companies stay."
-        confirmLabel="Delete tag"
-        loading={busy}
-        onConfirm={async () => {
-          setBusy(true);
-          try {
-            await deleteTag(tag.id);
-            show({ text: `Tag ${tag.name} deleted` });
-            setConfirming(false);
-            onDeleted();
-          } catch (e) {
-            show({ kind: "error", text: e instanceof Error ? e.message : "The tag was not deleted." });
-          } finally {
-            setBusy(false);
-          }
-        }}
-      />
-    </li>
   );
 }

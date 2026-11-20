@@ -1,15 +1,35 @@
 
-import { likeLiteral } from '../data/client';
+import { fetchAll, likeLiteral } from '../data/client';
 import { supabase } from '../supbaseClient';
 import { Company, CompanyTag, CompanyWithTags, SortOption } from '../types';
 
+/** What a company record can lack: its logo, or its careers website (companies.website). */
+export type CompanyGap = 'logo' | 'careers';
+
+/** A tag with the number of companies that carry it. The tag tables are shared, so this counts every account's companies. */
+export type CompanyTagWithCount = CompanyTag & { count: number };
+
+// Long id lists go in chunks: a few hundred uuids keep the request URL well under the proxy's limit.
+const CHUNK = 200;
+const chunks = <T>(xs: T[], n = CHUNK): T[][] => {
+    const out: T[][] = [];
+    for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
+    return out;
+};
+const uniq = <T>(xs: T[]): T[] => [...new Set(xs)];
+
+/**
+ * One page of companies. `tagId` is one tag id or several: a company with any of them matches.
+ * `missing` keeps the companies that lack every listed gap (a logo, a careers website).
+ */
 export async function getCompanies(
     page: number = 1,
     pageSize: number = 20,
     searchQuery: string = '',
-    tagId: string | null = null,
+    tagId: string | string[] | null = null,
     sortBy: SortOption = 'name_asc',
-    letter: string | null = null
+    letter: string | null = null,
+    missing: CompanyGap[] = []
 ): Promise<{ data: CompanyWithTags[]; count: number }> {
     const from = (page - 1) * pageSize;
     const to = from + pageSize - 1;
@@ -18,14 +38,23 @@ export async function getCompanies(
         .from('companies')
         .select('*', { count: 'exact' });
 
-    if (tagId) {
+    const tagIds = uniq((Array.isArray(tagId) ? tagId : [tagId]).filter((x): x is string => !!x));
+    if (tagIds.length) {
         // Filter by tag using an inner join on the junction table
         query = supabase
             .from('companies')
-            // Using !inner ensures we only get companies that have a matching record in company_tag_map
+            // Using !inner ensures we only get companies that have a matching record in company_tag_map.
+            // PostgREST embeds the matching map rows as one JSON array per company, so a company with
+            // two of the tags still comes back once and the exact count counts companies, not pairs.
             .select('*, company_tag_map!inner(tag_id)', { count: 'exact' })
-            .eq('company_tag_map.tag_id', tagId);
+            .in('company_tag_map.tag_id', tagIds);
     }
+
+    // Each gap is a filter of its own: with No logo and No careers link both on, a company must lack
+    // both. lib/core matchesCompany reads the gaps the same way for "Applied to", so the scopes agree.
+    const gapColumn = { logo: 'logo_url', careers: 'website' } as const;
+    const gaps = uniq(missing).filter((g) => g in gapColumn);
+    for (const g of gaps) query = query.is(gapColumn[g], null);
 
     // searchQuery is the raw text the user typed: % _ \ and * are escaped here, once, so they match
     // literally (callers must not escape it themselves).
@@ -134,6 +163,44 @@ export async function getCompanyTags(): Promise<CompanyTag[]> {
     return data;
 }
 
+/**
+ * Every tag with how many companies carry it, A to Z. One request with PostgREST's embedded count;
+ * if the server refuses that, the map's tag column is read and counted here instead.
+ */
+export async function getCompanyTagsWithCounts(): Promise<CompanyTagWithCount[]> {
+    const { data, error } = await supabase
+        .from('company_tags')
+        .select('id, name, description, company_tag_map(count)')
+        .order('name');
+    if (!error) {
+        return ((data ?? []) as unknown as Array<CompanyTag & { company_tag_map: Array<{ count: number }> | null }>).map(
+            ({ company_tag_map, ...t }) => ({ ...t, count: Number(company_tag_map?.[0]?.count ?? 0) }),
+        );
+    }
+    const [tags, pairs] = await Promise.all([
+        getCompanyTags(),
+        fetchAll<{ tag_id: string; company_id: string }>((from, to) =>
+            supabase.from('company_tag_map').select('tag_id, company_id').range(from, to),
+        ),
+    ]);
+    // A pair stored twice still counts its company once.
+    const byTag = new Map<string, Set<string>>();
+    for (const p of pairs) {
+        if (!byTag.has(p.tag_id)) byTag.set(p.tag_id, new Set());
+        byTag.get(p.tag_id)!.add(p.company_id);
+    }
+    return tags.map((t) => ({ ...t, count: byTag.get(t.id)?.size ?? 0 }));
+}
+
+/** The tag with this name whatever its capitals, or null. Tags are shared, so a name is checked before it is used. */
+export async function findCompanyTagByName(name: string, exceptId: string | null = null): Promise<CompanyTag | null> {
+    let query = supabase.from('company_tags').select('id, name, description').ilike('name', likeLiteral(name.trim()));
+    if (exceptId) query = query.neq('id', exceptId);
+    const { data, error } = await query.limit(1);
+    if (error) throw new Error(error.message);
+    return (data?.[0] as CompanyTag | undefined) ?? null;
+}
+
 export async function createCompanyTag(name: string, description: string | null): Promise<CompanyTag> {
      const { data, error } = await supabase
         .from('company_tags')
@@ -146,15 +213,16 @@ export async function createCompanyTag(name: string, description: string | null)
 }
 
 export async function updateCompanyTag(id: string, name: string): Promise<CompanyTag> {
+    // No .single(): a rename the database refuses comes back with no row, and that deserves a plain sentence.
     const { data, error } = await supabase
         .from('company_tags')
         .update({ name })
         .eq('id', id)
-        .select()
-        .single();
+        .select();
 
     if (error) throw new Error(error.message);
-    return data;
+    if (!data?.length) throw new Error('The tag was not renamed. It may be gone, or you may not have access to change it.');
+    return data[0];
 }
 
 export async function deleteCompanyTag(id: string): Promise<void> {
@@ -166,12 +234,121 @@ export async function deleteCompanyTag(id: string): Promise<void> {
 
     if (mapError) throw new Error(mapError.message);
 
-    const { error } = await supabase
+    const { data, error } = await supabase
         .from('company_tags')
         .delete()
-        .eq('id', id);
+        .eq('id', id)
+        .select('id');
 
     if (error) throw new Error(error.message);
+    if (!data?.length) throw new Error('The tag was not deleted. It may already be gone, or you may not have access to it.');
+}
+
+/** The tag ids on these companies, as company_id to tag ids. */
+async function tagIdsOf(companyIds: string[], tagIds: string[] | null = null): Promise<Map<string, Set<string>>> {
+    const out = new Map<string, Set<string>>();
+    for (const part of chunks(uniq(companyIds))) {
+        let query = supabase.from('company_tag_map').select('company_id, tag_id').in('company_id', part);
+        if (tagIds) query = query.in('tag_id', tagIds);
+        const { data, error } = await query;
+        if (error) throw new Error(error.message);
+        for (const m of (data ?? []) as Array<{ company_id: string; tag_id: string }>) {
+            if (!out.has(m.company_id)) out.set(m.company_id, new Set());
+            out.get(m.company_id)!.add(m.tag_id);
+        }
+    }
+    return out;
+}
+
+/**
+ * Adds and removes tags on one company, leaving its other tags alone (updateCompany would rewrite the
+ * whole set). Only the pairs that change are written, so nothing depends on the map having a unique key.
+ * Returns what actually changed, which is exactly what an Undo has to reverse.
+ */
+export async function changeCompanyTags(
+    companyId: string,
+    add: string[],
+    remove: string[],
+): Promise<{ added: string[]; removed: string[] }> {
+    const has = (await tagIdsOf([companyId])).get(companyId) ?? new Set<string>();
+    const toAdd = uniq(add).filter((t) => !has.has(t) && !remove.includes(t));
+    const toRemove = uniq(remove).filter((t) => has.has(t));
+    const added: string[] = [];
+    const removed: string[] = [];
+    if (toAdd.length) {
+        const { data, error } = await supabase
+            .from('company_tag_map')
+            .insert(toAdd.map((tag_id) => ({ company_id: companyId, tag_id })))
+            .select('tag_id');
+        if (error) throw new Error(error.message);
+        added.push(...uniq(((data ?? []) as Array<{ tag_id: string }>).map((r) => r.tag_id)));
+    }
+    if (toRemove.length) {
+        // .select() returns the rows really deleted: a delete the database refuses removes none and says nothing.
+        const { data, error } = await supabase
+            .from('company_tag_map')
+            .delete()
+            .eq('company_id', companyId)
+            .in('tag_id', toRemove)
+            .select('tag_id');
+        if (error) throw new Error(error.message);
+        removed.push(...uniq(((data ?? []) as Array<{ tag_id: string }>).map((r) => r.tag_id)));
+        if (removed.length < toRemove.length) throw new Error('A tag was not removed. You may not have access to change it.');
+    }
+    return { added, removed };
+}
+
+/**
+ * Puts one tag on these companies (`on`), or takes it off. Companies that already are as asked are
+ * left alone. The writes go in chunks, so a refused chunk does not stop the others: `changed` lists
+ * the companies really changed (an Undo reverses only those) and `failed` the ones still not as asked.
+ */
+export async function setTagOnCompanies(
+    tagId: string,
+    companyIds: string[],
+    on: boolean,
+): Promise<{ changed: string[]; failed: string[]; error: string | null }> {
+    const ids = uniq(companyIds);
+    const has = await tagIdsOf(ids, [tagId]);
+    const todo = ids.filter((id) => (has.get(id)?.has(tagId) ?? false) !== on);
+    const changed: string[] = [];
+    const failed: string[] = [];
+    let error: string | null = null;
+    for (const part of chunks(todo)) {
+        const res = on
+            ? await supabase
+                  .from('company_tag_map')
+                  .insert(part.map((company_id) => ({ company_id, tag_id: tagId })))
+                  .select('company_id')
+            : await supabase.from('company_tag_map').delete().eq('tag_id', tagId).in('company_id', part).select('company_id');
+        if (res.error) {
+            error ??= res.error.message;
+            failed.push(...part);
+            continue;
+        }
+        const done = new Set(((res.data ?? []) as Array<{ company_id: string }>).map((r) => r.company_id));
+        for (const id of part) (done.has(id) ? changed : failed).push(id);
+        if (done.size < part.length) error ??= `Some companies were not ${on ? 'tagged' : 'untagged'}. You may not have access to change them.`;
+    }
+    return { changed, failed, error };
+}
+
+/** Each company's industry as written in its About section (company_info), for the companies that have one. */
+export async function getCompanyIndustries(companyIds: string[]): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    for (const part of chunks(uniq(companyIds))) {
+        const { data, error } = await supabase
+            .from('company_info')
+            .select('company_id, industry')
+            .in('company_id', part)
+            .not('industry', 'is', null);
+        if (error) throw new Error(error.message);
+        for (const r of (data ?? []) as Array<{ company_id: string; industry: string | null }>) {
+            const text = r.industry?.trim();
+            if (text) out[r.company_id] = text;
+        }
+    }
+    return out;
 }
 
 export async function getCompanyByName(name: string): Promise<CompanyWithTags | null> {

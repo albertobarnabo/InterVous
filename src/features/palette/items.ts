@@ -2,7 +2,6 @@
 // ("Mark … as sent", "Log a reply for …", "Add a job", "Go to …"). Pure: no React.
 import {
   Building2,
-  CheckCircle2,
   House,
   Keyboard,
   LayoutList,
@@ -10,12 +9,28 @@ import {
   LogOut,
   MessageSquareReply,
   Plus,
+  Send,
   Settings,
   type LucideIcon,
 } from "lucide-react";
 import type { Application } from "../../../lib/data";
+import type { Tone } from "@/ui/tone";
 
 export type PaletteGroup = "Applications" | "Companies" | "Actions" | "Go to";
+
+/**
+ * The colour family of a group and of an icon (src/ui/tone.ts), or neutral grey:
+ *   Actions primary (what to do) · Applications tertiary (what you sent) · Companies primary (as
+ *   on /companies) · Go to neutral. "Mark … as sent" is tertiary, "Log a reply" secondary.
+ */
+export type PaletteTone = Tone | "neutral";
+
+export const GROUP_TONE: Record<PaletteGroup, PaletteTone> = {
+  Actions: "primary",
+  Applications: "tertiary",
+  Companies: "primary",
+  "Go to": "neutral",
+};
 
 export type PaletteCommand =
   | { type: "go"; href: string }
@@ -34,6 +49,8 @@ export type PaletteItem = {
   label: string;
   sub?: string;
   icon?: LucideIcon;
+  /** The icon's colour family (neutral when unset). */
+  tone?: PaletteTone;
   /** Company mark instead of an icon. */
   mark?: { name: string; logoUrl: string | null };
   phase?: string | null;
@@ -49,11 +66,11 @@ export const PAGES: Array<{ href: string; label: string; icon: LucideIcon; hint:
   { href: "/settings", label: "Settings", icon: Settings, hint: "g s", words: "settings keys api avatar cli" },
 ];
 
-const ACTIONS: Array<{ id: string; label: string; icon: LucideIcon; hint?: string; words: string; command: PaletteCommand }> = [
-  { id: "new", label: "Add a job", icon: Plus, hint: "n", words: "new add application job track link", command: { type: "new" } },
-  { id: "add-company", label: "Add company", icon: Building2, words: "add new company create", command: { type: "add-company" } },
-  { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard, hint: "?", words: "keyboard shortcuts keys help", command: { type: "shortcuts" } },
-  { id: "sign-out", label: "Sign out", icon: LogOut, words: "sign out log out logout exit", command: { type: "sign-out" } },
+const ACTIONS: Array<{ id: string; label: string; icon: LucideIcon; tone: PaletteTone; hint?: string; words: string; command: PaletteCommand }> = [
+  { id: "new", label: "Add a job", icon: Plus, tone: "primary", hint: "n", words: "new add application job track link", command: { type: "new" } },
+  { id: "add-company", label: "Add company", icon: Building2, tone: "neutral", words: "add new company create", command: { type: "add-company" } },
+  { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard, tone: "neutral", hint: "?", words: "keyboard shortcuts keys help", command: { type: "shortcuts" } },
+  { id: "sign-out", label: "Sign out", icon: LogOut, tone: "neutral", words: "sign out log out logout exit", command: { type: "sign-out" } },
 ];
 
 const fold = (s: string) =>
@@ -85,6 +102,24 @@ function activity(a: Application) {
 
 const appLabel = (a: Application) => `${a.company_name ?? "?"} · ${a.role ?? "Role not recorded"}`;
 
+/** "Mark … as sent": what you send, tertiary. "Log a reply for …": what comes back, secondary. */
+const sentItem = (id: string, a: Application): PaletteItem => ({
+  id,
+  group: "Actions",
+  label: `Mark ${appLabel(a)} as sent`,
+  icon: Send,
+  tone: "tertiary",
+  command: { type: "sent", app: a },
+});
+const replyItem = (id: string, a: Application): PaletteItem => ({
+  id,
+  group: "Actions",
+  label: `Log a reply for ${appLabel(a)}`,
+  icon: MessageSquareReply,
+  tone: "secondary",
+  command: { type: "reply", app: a },
+});
+
 function appItem(a: Application): PaletteItem {
   return {
     id: `app-${a.id}`,
@@ -111,13 +146,25 @@ export function search(q0: string, apps: Application[], companies: Array<{ name:
   const out: PaletteItem[] = [];
 
   if (!q) {
-    out.push(...ACTIONS.slice(0, 2).map((a) => ({ id: a.id, group: "Actions" as const, label: a.label, icon: a.icon, hint: a.hint, command: a.command })));
+    out.push(
+      ...ACTIONS.slice(0, 2).map((a) => ({ id: a.id, group: "Actions" as const, label: a.label, icon: a.icon, tone: a.tone, hint: a.hint, command: a.command })),
+    );
     const recent = [...apps]
       .filter((a) => OPEN_FIRST.includes(String(a.phase)))
       .sort((a, b) => (activity(a) < activity(b) ? 1 : -1))
       .slice(0, 5);
     out.push(...recent.map(appItem));
-    out.push(...PAGES.map((p) => ({ id: `go-${p.href}`, group: "Go to" as const, label: p.label, icon: p.icon, hint: p.hint, command: { type: "go" as const, href: p.href } })));
+    out.push(
+      ...PAGES.map((p) => ({
+        id: `go-${p.href}`,
+        group: "Go to" as const,
+        label: p.label,
+        icon: p.icon,
+        tone: "neutral" as const,
+        hint: p.hint,
+        command: { type: "go" as const, href: p.href },
+      })),
+    );
     return out;
   }
 
@@ -128,6 +175,7 @@ export function search(q0: string, apps: Application[], companies: Array<{ name:
       label: "Add this job",
       sub: q0.trim(),
       icon: Link2,
+      tone: "primary",
       command: { type: "new", url: q0.trim() },
     });
   }
@@ -140,9 +188,9 @@ export function search(q0: string, apps: Application[], companies: Array<{ name:
   // phase actions for the best matches
   for (const a of hits.slice(0, 3)) {
     if (a.phase === "draft") {
-      out.push({ id: `sent-${a.id}`, group: "Actions", label: `Mark ${appLabel(a)} as sent`, icon: CheckCircle2, command: { type: "sent", app: a } });
+      out.push(sentItem(`sent-${a.id}`, a));
     } else if (a.phase === "applied" || a.phase === "screening") {
-      out.push({ id: `reply-${a.id}`, group: "Actions", label: `Log a reply for ${appLabel(a)}`, icon: MessageSquareReply, command: { type: "reply", app: a } });
+      out.push(replyItem(`reply-${a.id}`, a));
     }
   }
   if (/^(mark|sent|send)/.test(q) || /^(log|reply)/.test(q)) {
@@ -152,11 +200,7 @@ export function search(q0: string, apps: Application[], companies: Array<{ name:
     for (const a of pool.filter((x) => !rest.length || matches(`${x.company_name} ${x.role}`, rest)).slice(0, 5)) {
       const id = `${wantSent ? "sent" : "reply"}-${a.id}`;
       if (out.some((x) => x.id === id)) continue;
-      out.push(
-        wantSent
-          ? { id, group: "Actions", label: `Mark ${appLabel(a)} as sent`, icon: CheckCircle2, command: { type: "sent", app: a } }
-          : { id, group: "Actions", label: `Log a reply for ${appLabel(a)}`, icon: MessageSquareReply, command: { type: "reply", app: a } },
-      );
+      out.push(wantSent ? sentItem(id, a) : replyItem(id, a));
     }
   }
 
@@ -186,6 +230,7 @@ export function search(q0: string, apps: Application[], companies: Array<{ name:
       group: "Go to" as const,
       label: p.label,
       icon: p.icon,
+      tone: "neutral" as const,
       hint: p.hint,
       command: { type: "go" as const, href: p.href },
     })),
@@ -196,6 +241,7 @@ export function search(q0: string, apps: Application[], companies: Array<{ name:
       group: "Actions" as const,
       label: a.label,
       icon: a.icon,
+      tone: a.tone,
       hint: a.hint,
       command: a.command,
     })),

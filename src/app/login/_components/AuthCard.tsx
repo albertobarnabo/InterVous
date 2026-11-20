@@ -2,13 +2,15 @@
 
 import { Eye, EyeOff, FileText, ListChecks, MessagesSquare, type LucideIcon } from "lucide-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
-import { BrandMark, IconButton, cx } from "@/ui";
+import { BRAND_GRADIENT, BrandMark, IconButton, TONES, cx, type Tone } from "@/ui";
 import { controlClass } from "@/ui/Field";
 
-const POINTS: { icon: LucideIcon; title: string; text: string }[] = [
-  { icon: ListChecks, title: "What to do today", text: "One short list: who to follow up, what to send, what to update." },
-  { icon: FileText, title: "The CV you sent", text: "Every application keeps the exact CV and job post it went with." },
-  { icon: MessagesSquare, title: "Who answered", text: "Replies, interviews and silences, so nothing slips." },
+// The three points are the three colour families of the app (src/ui/tone.ts): what to do (primary
+// teal), what you send (tertiary orange), what comes back (secondary indigo).
+const POINTS: { icon: LucideIcon; tone: Tone; title: string; text: string }[] = [
+  { icon: ListChecks, tone: "primary", title: "What to do today", text: "One short list: who to follow up, what to send, what to update." },
+  { icon: FileText, tone: "tertiary", title: "The CV you sent", text: "Every application keeps the exact CV and job post it went with." },
+  { icon: MessagesSquare, tone: "secondary", title: "Who answered", text: "Replies, interviews and silences, so nothing slips." },
 ];
 
 /**
@@ -23,27 +25,37 @@ export function AuthCard({ title, lead, children, footer }: { title: string; lea
       <BrandMark
         size={760}
         strokeWidth={3}
-        className="pointer-events-none absolute -right-48 -top-40 hidden text-accent/[0.07] min-[900px]:block"
+        families
+        className="pointer-events-none absolute -right-48 -top-40 hidden opacity-[0.08] min-[900px]:block"
       />
       <main className="iv-glass relative grid w-full max-w-[980px] overflow-hidden rounded-[32px] min-[900px]:grid-cols-[1.05fr_1fr]">
         <section className="relative flex flex-col justify-between gap-10 p-8 sm:p-10 min-[900px]:p-12">
           <div>
             <div className="flex items-center gap-3">
-              <BrandMark size={44} strokeWidth={8} />
+              <BrandMark size={44} strokeWidth={8} families />
               <span className="text-[24px] font-semibold tracking-tight text-ink">InterVous</span>
             </div>
             <h2 className="mt-10 max-w-[18ch] text-[34px] font-semibold leading-[1.12] tracking-tight text-ink sm:text-[40px]">
-              Every job application, in one calm place.
+              Every job application,{" "}
+              <span className="bg-clip-text text-transparent" style={{ backgroundImage: BRAND_GRADIENT }}>
+                in one calm place.
+              </span>
             </h2>
             <p className="mt-4 max-w-[40ch] text-[17px] leading-relaxed text-ink-2">
               Track what you sent, hear what happened, and always know the next step.
             </p>
           </div>
           <ul className="hidden flex-col gap-5 min-[900px]:flex">
-            {POINTS.map(({ icon: Icon, title: t, text }) => (
+            {POINTS.map(({ icon: Icon, tone, title: t, text }) => (
               <li key={t} className="flex items-start gap-3.5">
-                <span className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-[12px] bg-white/70 text-accent shadow-[0_1px_0_rgba(255,255,255,0.9)_inset,0_2px_8px_rgba(15,23,42,0.06)]">
-                  <Icon aria-hidden size={20} strokeWidth={2} />
+                <span
+                  aria-hidden
+                  className={cx(
+                    "mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-[12px] shadow-[0_1px_0_rgba(255,255,255,0.9)_inset,0_2px_8px_rgba(15,23,42,0.06)]",
+                    TONES[tone].chip,
+                  )}
+                >
+                  <Icon size={20} strokeWidth={2} />
                 </span>
                 <span>
                   <span className="block text-body font-semibold text-ink">{t}</span>

@@ -25,6 +25,18 @@ const GROUPS: Array<{ title: string; keys: Array<{ keys: string[]; sep?: string;
       { keys: ["g", "s"], sep: "then", label: "Settings" },
     ],
   },
+  {
+    title: "Companies",
+    keys: [
+      { keys: ["↑", "↓"], sep: "or", label: "Move through the list" },
+      { keys: ["Enter"], label: "Open the company" },
+      { keys: ["x"], label: "Check the company" },
+      { keys: ["t"], label: "Tag the company" },
+      { keys: ["[", "]"], sep: "or", label: "Previous or next page" },
+      { keys: ["j", "k"], sep: "or", label: "Next or previous company, in its panel" },
+      { keys: ["Esc"], label: "Clear the checks, then the search" },
+    ],
+  },
 ];
 
 /** The `?` sheet: every keyboard shortcut. */

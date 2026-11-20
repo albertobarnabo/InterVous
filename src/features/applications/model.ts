@@ -6,6 +6,9 @@ import {
   appPath,
   appRef,
   buildContext,
+  clockOf,
+  nextStepOf,
+  roundMarks,
   daysBetween,
   formatDay,
   formatShort,
@@ -15,7 +18,10 @@ import {
   stageReached,
   statusGroupOf,
   toDateOnly,
+  type Clock,
   type Derived,
+  type NextStep,
+  type RoundMark,
   type JobEvent as CoreEvent,
   type JobOverviewRow,
   type Phase,
@@ -44,10 +50,20 @@ export type AppItem = {
   logoUrl: string | null;
   /** A short plain fact next to the status: "Waiting 17 days", "Interview tomorrow", "Technical interview". */
   detail: string | null;
+  /** What the fact is about, so the row can mark it in its colour family (look.ts). */
+  detailKind: DetailKind | null;
   /** The interview has happened and nothing is booked after it: shown as waiting for the result. */
   awaiting: boolean;
   /** Why a closed application closed, as a filter of the Closed group; null for the other groups. */
   closedReason: ClosedReason | null;
+  /** How long it has waited, on a scale with the thresholds marked (lib/core clockOf); null when nothing waits. */
+  clock: Clock | null;
+  /** The one thing to do next (lib/core nextStepOf): prepare, follow up, close as no reply. */
+  next: NextStep | null;
+  /** Each interview round, done or booked (lib/core roundMarks). */
+  rounds: RoundMark[];
+  /** Days until the next interview (0 = today); null when none is booked. */
+  nextInDays: number | null;
   action: RowAction;
   /** Sort key inside the group (bigger first). */
   sortOn: string | number | null;
@@ -56,30 +72,37 @@ export type AppItem = {
 
 const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 
-function detailFor(d: Derived, today: string): string | null {
+/** What a row's short fact is about: an interview (next or done), the wait since sending, the draft's CV or post. */
+export type DetailKind = "interview_next" | "interview_past" | "waiting" | "sent" | "closes" | "post_gone" | "cv" | "stage";
+
+type Detail = { text: string; kind: DetailKind };
+
+function detailFor(d: Derived, today: string): Detail | null {
   const fmt = (x: string | null) => formatShort(x, { today });
   switch (d.phase) {
     case "applied":
     case "screening":
-      return d.silenceDays !== null && d.silenceDays > 0 ? `Waiting ${days(d.silenceDays)}` : d.appliedOn ? `Sent ${fmt(d.appliedOn)}` : null;
+      if (d.silenceDays !== null && d.silenceDays > 0) return { text: `Waiting ${days(d.silenceDays)}`, kind: "waiting" };
+      return d.appliedOn ? { text: `Sent ${fmt(d.appliedOn)}`, kind: "sent" } : null;
     case "interviewing": {
-      if (d.awaitingResult) return `Interview ${fmt(d.lastInterviewOn)}`;
+      if (d.awaitingResult) return { text: `Interview ${fmt(d.lastInterviewOn)}`, kind: "interview_past" };
       if (!d.nextInterviewOn) return null;
       const ahead = daysBetween(today, d.nextInterviewOn) ?? 0;
-      return ahead === 0 ? "Interview today" : ahead === 1 ? "Interview tomorrow" : `Interview ${formatDay(d.nextInterviewOn)}`;
+      const text = ahead === 0 ? "Interview today" : ahead === 1 ? "Interview tomorrow" : `Interview ${formatDay(d.nextInterviewOn)}`;
+      return { text, kind: "interview_next" };
     }
     case "draft": {
-      if (d.app.posting_live === false) return "Job post is gone";
+      if (d.app.posting_live === false) return { text: "Job post is gone", kind: "post_gone" };
       const closes = toDateOnly(d.app.closes_on);
       if (closes && closes >= today) {
         const ahead = daysBetween(today, closes) ?? 0;
-        if (ahead <= 14) return ahead === 0 ? "Closes today" : `Closes in ${days(ahead)}`;
+        if (ahead <= 14) return { text: ahead === 0 ? "Closes today" : `Closes in ${days(ahead)}`, kind: "closes" };
       }
-      return d.cvBuiltOn ? `CV made ${fmt(d.cvBuiltOn)}` : null;
+      return d.cvBuiltOn ? { text: `CV made ${fmt(d.cvBuiltOn)}`, kind: "cv" } : null;
     }
     case "rejected":
       // Where it stopped: "Screening", "Technical interview", "2nd interview".
-      return stageReached(d, today).label;
+      return { text: stageReached(d, today).label, kind: "stage" };
     default:
       return null;
   }
@@ -95,9 +118,12 @@ function sortKey(d: Derived, group: StatusGroupId, today: string): string | numb
   switch (group) {
     case "interviews":
       return d.nextInterviewOn ?? d.lastEventOn ?? d.appliedOn;
+    case "result":
+      // Longest wait first: a result is awaited since the interview, not since sending.
+      return d.lastInterviewOn ? daysBetween(d.lastInterviewOn, today) : null;
     case "waiting":
-      // Longest wait first; undated rows last. A result is awaited since the interview, not since sending.
-      return d.awaitingResult && d.lastInterviewOn ? daysBetween(d.lastInterviewOn, today) : d.silenceDays;
+      // Longest wait first; undated rows last.
+      return d.silenceDays;
     case "not_sent":
       return d.cvBuiltOn ?? d.windowDate;
     case "closed":
@@ -119,6 +145,7 @@ export function buildItems(apps: Application[], settings: UserSettings | undefin
     const role = d.role || "Untitled role";
     const location = app.location?.trim() || null;
     const group = statusGroupOf(d) as StatusGroupId;
+    const fact = detailFor(d, today);
     return {
       id: d.id,
       ref: appRef({ id: d.id, slug: d.slug }),
@@ -131,9 +158,14 @@ export function buildItems(apps: Application[], settings: UserSettings | undefin
       role,
       location,
       logoUrl: app.company_logo_url,
-      detail: detailFor(d, today),
+      detail: fact?.text ?? null,
+      detailKind: fact?.kind ?? null,
       awaiting: d.awaitingResult,
       closedReason: group === "closed" ? closedReasonOf(d, today) : null,
+      clock: clockOf(d, ctx.settings, today),
+      next: nextStepOf(d, ctx.settings, today),
+      rounds: group === "interviews" || group === "result" ? roundMarks(d, today) : [],
+      nextInDays: d.nextInterviewOn ? daysBetween(today, d.nextInterviewOn) : null,
       action: actionFor(d.phase as Phase),
       sortOn: sortKey(d, group, today),
       haystack: [company, role, d.slug, location].filter(Boolean).join(" ").toLowerCase(),
@@ -268,7 +300,7 @@ export function matchesQuery(it: AppItem, q: string): boolean {
 // ── groups ──────────────────────────────────────────────────────────────────
 
 /** Reading order of the groups in "All": what needs you most first. */
-const GROUP_ORDER: StatusGroupId[] = ["interviews", "waiting", "not_sent", "closed"];
+const GROUP_ORDER: StatusGroupId[] = ["interviews", "result", "waiting", "not_sent", "closed"];
 
 export type Group = { id: StatusGroupId; label: string; items: AppItem[] };
 

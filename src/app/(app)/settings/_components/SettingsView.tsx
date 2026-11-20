@@ -1,6 +1,20 @@
 "use client";
 
-import { ChevronRight, TerminalSquare } from "lucide-react";
+import {
+  Archive,
+  BellRing,
+  CalendarCheck2,
+  ChevronRight,
+  FileText,
+  Flag,
+  Globe,
+  KeyRound,
+  Mail,
+  MessageSquareReply,
+  TerminalSquare,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "../../../../../contexts/AuthContext";
@@ -10,27 +24,47 @@ import { getProfile } from "../../../../../lib/backend/profiles";
 import type { KeysStatus } from "../../../../../lib/keyService";
 import { AvatarPicker } from "@/components/AvatarUploadModal";
 import { KeysForm } from "@/components/KeysPanel";
-import { Button, Combobox, CompanyMark, DateInput, Field, Select, Skeleton, cx, useToast } from "@/ui";
+import { Button, Combobox, CompanyMark, DateInput, Skeleton, TONES, cx, useToast, type Tone } from "@/ui";
 import { controlClass } from "@/ui/Field";
 import { keysStatus as loadKeysStatus } from "@/app/(app)/companies/_lib/companies";
 import { dossierPath } from "@/app/(app)/companies/_lib/match";
 import { Section, glassClass } from "@/features/dossier/glass";
 import { eventLine } from "@/features/dossier/status";
-import {
-  SCRAPE_MODELS,
-  effectiveScrapeModel,
-  scrapeModelInfo,
-  writeScrapeModel,
-  type ScrapeModel,
-} from "@/features/new-application/model";
 
-const SECTIONS = [
-  { id: "avatar", label: "Profile picture" },
-  { id: "api-keys", label: "API keys" },
-  { id: "ai-model", label: "Reading job links" },
-  { id: "reminders", label: "Reminders" },
-  { id: "command-line", label: "Command line" },
-] as const;
+// Colour carries meaning (src/ui/tone.ts): primary teal for you and your picture, tertiary orange
+// for reminders (they are about what you send and when to follow up), secondary indigo where a
+// row is about replies. Plumbing (keys, the command line, dates, the time zone) stays grey.
+type Family = Tone | "neutral";
+
+const NEUTRAL_CHIP = "bg-ink/[0.06] text-ink-2";
+const chipClass = (tone: Family) => (tone === "neutral" ? NEUTRAL_CHIP : TONES[tone].chip);
+const iconText = (tone: Family) => (tone === "neutral" ? "text-ink-3" : TONES[tone].text);
+
+const SECTIONS: ReadonlyArray<{ id: string; label: string; icon: LucideIcon; tone: Family }> = [
+  { id: "avatar", label: "Profile picture", icon: UserRound, tone: "primary" },
+  { id: "api-keys", label: "API keys", icon: KeyRound, tone: "neutral" },
+  { id: "reminders", label: "Reminders", icon: BellRing, tone: "tertiary" },
+  { id: "command-line", label: "Command line", icon: TerminalSquare, tone: "neutral" },
+];
+
+/** The id, title and icon chip of a section, for <Section {...heading("avatar")}>. */
+function heading(id: string) {
+  const s = SECTIONS.find((x) => x.id === id)!;
+  if (s.tone !== "neutral") return { id, title: s.label, icon: s.icon, tone: s.tone };
+  // The shared Section takes a colour family only; a grey chip goes in the title itself.
+  const Icon = s.icon;
+  return {
+    id,
+    title: (
+      <>
+        <span aria-hidden className={cx("flex size-8 shrink-0 items-center justify-center rounded-[10px]", NEUTRAL_CHIP)}>
+          <Icon size={16} strokeWidth={2.25} />
+        </span>
+        {s.label}
+      </>
+    ),
+  };
+}
 
 export default function SettingsView() {
   const [keys, setKeys] = useState<KeysStatus | null>(null);
@@ -60,8 +94,9 @@ export default function SettingsView() {
               <li key={s.id}>
                 <a
                   href={`#${s.id}`}
-                  className="flex h-10 cursor-pointer items-center rounded-full px-3.5 text-[15px] text-ink-2 transition-colors hover:bg-white/70 hover:text-ink"
+                  className="flex h-10 cursor-pointer items-center gap-2.5 rounded-full px-3.5 text-[15px] text-ink-2 transition-colors hover:bg-white/70 hover:text-ink"
                 >
+                  <s.icon aria-hidden size={16} strokeWidth={2} className={cx("shrink-0", iconText(s.tone))} />
                   {s.label}
                 </a>
               </li>
@@ -70,27 +105,19 @@ export default function SettingsView() {
         </nav>
 
         <div className="flex min-w-0 flex-col gap-5">
-          <Section id="avatar" title="Profile picture">
+          <Section {...heading("avatar")}>
             <AvatarSection />
           </Section>
 
-          <Section id="api-keys" title="API keys" description="Keys stay on the server. This page only learns whether each one is saved.">
+          <Section {...heading("api-keys")} description="Keys stay on the server. This page only learns whether each one is saved.">
             {keysLoaded ? <KeysForm keysStatus={keys} onSaved={() => void reloadKeys()} /> : <Skeleton lines={4} />}
           </Section>
 
-          <Section
-            id="ai-model"
-            title="Reading job links"
-            description="When you add a job from its link, this AI model reads the post and fills in the company, role and place. Remembered in this browser."
-          >
-            <ModelSection keys={keys} />
-          </Section>
-
-          <Section id="reminders" title="Reminders" description="When InterVous suggests a follow-up, and when it treats an application as closed.">
+          <Section {...heading("reminders")} description="When InterVous suggests a follow-up, and when it treats an application as closed.">
             <RemindersSection />
           </Section>
 
-          <Section id="command-line" title="Command line">
+          <Section {...heading("command-line")}>
             <CommandLineSection />
           </Section>
         </div>
@@ -120,56 +147,53 @@ function AvatarSection() {
   return <AvatarPicker currentUrl={url} onSaved={setUrl} />;
 }
 
-// ── reading job links ───────────────────────────────────────────────────────
-
-function ModelSection({ keys }: { keys: KeysStatus | null }) {
-  const { show } = useToast();
-  const [model, setModel] = useState<ScrapeModel | null>(null);
-  useEffect(() => setModel(effectiveScrapeModel(keys)), [keys]);
-  if (!model) return <Skeleton className="h-11 w-64" />;
-  const info = scrapeModelInfo(model);
-  const missing = keys ? !keys[info.key] : false;
-  return (
-    <div className="flex flex-col gap-3">
-      <Field label="AI model">
-        <Select<ScrapeModel>
-          value={model}
-          onChange={(m) => {
-            setModel(m);
-            writeScrapeModel(m);
-            show({ text: `Job links are now read by ${scrapeModelInfo(m).label}.` });
-          }}
-          options={SCRAPE_MODELS.map((m) => ({
-            value: m.value,
-            label: m.label,
-            description: keys ? (keys[m.key] ? `${m.provider} key saved` : `Needs a ${m.provider} key`) : undefined,
-          }))}
-          className="max-w-xs"
-        />
-      </Field>
-      {missing ? (
-        <p className="rounded-[14px] bg-[color-mix(in_srgb,var(--caution-fg)_10%,white)] px-4 py-3 text-[15px] text-ink">
-          {info.label} needs a {info.provider} key. Add it under{" "}
-          <a href="#api-keys" className="cursor-pointer font-medium underline underline-offset-4">
-            API keys
-          </a>
-          , or pick a model whose key is saved.
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
 // ── reminders ───────────────────────────────────────────────────────────────
 
 type Editable = Omit<UserSettings, "user_id" | "updated_at">;
 
-const NUMBERS: Array<{ key: keyof Editable; label: string; unit: string; hint: string }> = [
-  { key: "follow_up_after_days", label: "Suggest a follow-up after", unit: "days", hint: "Days without a reply before Home suggests a short follow-up." },
-  { key: "no_reply_after_days", label: "Treat as closed after", unit: "days", hint: "After this many days without a reply, an application is probably closed." },
-  { key: "draft_stale_after_days", label: "Remind me about unsent CVs after", unit: "days", hint: "Home reminds you to send it or drop it." },
-  { key: "mature_after_days", label: "Count replies after", unit: "days", hint: "What InterVous learns only counts applications at least this old." },
-  { key: "weekly_target", label: "Weekly goal", unit: "sent", hint: "How many applications you want to send each week." },
+// Each row's icon chip says what it is about: a follow-up, an unsent CV and the weekly goal are what
+// you send (tertiary), counting replies is what comes back (secondary), closing is neutral.
+const NUMBERS: Array<{ key: keyof Editable; label: string; unit: string; hint: string; icon: LucideIcon; tone: Family }> = [
+  {
+    key: "follow_up_after_days",
+    label: "Suggest a follow-up after",
+    unit: "days",
+    hint: "Days without a reply before Home suggests a short follow-up.",
+    icon: Mail,
+    tone: "tertiary",
+  },
+  {
+    key: "no_reply_after_days",
+    label: "Treat as closed after",
+    unit: "days",
+    hint: "After this many days without a reply, an application is probably closed.",
+    icon: Archive,
+    tone: "neutral",
+  },
+  {
+    key: "draft_stale_after_days",
+    label: "Remind me about unsent CVs after",
+    unit: "days",
+    hint: "Home reminds you to send it or drop it.",
+    icon: FileText,
+    tone: "tertiary",
+  },
+  {
+    key: "mature_after_days",
+    label: "Count replies after",
+    unit: "days",
+    hint: "What InterVous learns only counts applications at least this old.",
+    icon: MessageSquareReply,
+    tone: "secondary",
+  },
+  {
+    key: "weekly_target",
+    label: "Weekly goal",
+    unit: "sent",
+    hint: "How many applications you want to send each week.",
+    icon: CalendarCheck2,
+    tone: "tertiary",
+  },
 ];
 
 let zonesCache: string[] | null = null;
@@ -191,6 +215,18 @@ function pick(s: UserSettings): Editable {
 
 function Row({ children }: { children: ReactNode }) {
   return <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-4 first:pt-0 last:pb-0">{children}</li>;
+}
+
+/** A row's label and hint, after a small icon chip in the colour family of what the row is about. */
+function RowLabel({ icon: Icon, tone, children }: { icon: LucideIcon; tone: Family; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-1 basis-64 items-start gap-3">
+      <span aria-hidden className={cx("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-[9px]", chipClass(tone))}>
+        <Icon size={15} strokeWidth={2.25} />
+      </span>
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
 }
 
 function RemindersSection() {
@@ -239,14 +275,14 @@ function RemindersSection() {
           const id = `th-${n.key}`;
           return (
             <Row key={n.key}>
-              <div className="min-w-0 flex-1 basis-64">
+              <RowLabel icon={n.icon} tone={n.tone}>
                 <label htmlFor={id} className="text-[16px] font-medium text-ink">
                   {n.label}
                 </label>
                 <p id={`${id}-hint`} className="text-[14px] text-ink-2">
                   {n.hint}
                 </p>
-              </div>
+              </RowLabel>
               <span className="flex items-center gap-2">
                 <input
                   id={id}
@@ -266,21 +302,21 @@ function RemindersSection() {
           );
         })}
         <Row>
-          <div className="min-w-0 flex-1 basis-64">
+          <RowLabel icon={Flag} tone="neutral">
             <label htmlFor="th-campaign" className="text-[16px] font-medium text-ink">
               This job search started on
             </label>
             <p className="text-[14px] text-ink-2">Older applications are kept apart in what InterVous learns.</p>
-          </div>
+          </RowLabel>
           <span className="w-44">
             <DateInput id="th-campaign" value={draft.campaign_start} onChange={(e) => setDraft((d) => (d ? { ...d, campaign_start: e.target.value } : d))} />
           </span>
         </Row>
         <Row>
-          <div className="min-w-0 flex-1 basis-64">
+          <RowLabel icon={Globe} tone="neutral">
             <p className="text-[16px] font-medium text-ink">Time zone</p>
             <p className="text-[14px] text-ink-2">What &ldquo;today&rdquo; means for every count of days.</p>
-          </div>
+          </RowLabel>
           <Combobox<string>
             aria-label="Time zone"
             items={timeZones()}
@@ -314,6 +350,26 @@ function RemindersSection() {
 
 type CliEvent = Application["events"][number] & { app: Application };
 
+/** A history line's dot: what you sent (a CV, the application, a follow-up) is tertiary, what came
+ *  back (a reply, a test, an interview) secondary, an offer primary; anything else grey. */
+function eventDot(kind: string): string {
+  switch (kind) {
+    case "cv_built":
+    case "applied":
+    case "follow_up_sent":
+      return TONES.tertiary.mark;
+    case "reply":
+    case "assessment":
+    case "interview_scheduled":
+    case "interview_done":
+      return TONES.secondary.mark;
+    case "offer":
+      return TONES.primary.mark;
+    default:
+      return "bg-ink/25";
+  }
+}
+
 function CommandLineSection() {
   const apps = useApplications();
   const today = useToday();
@@ -331,13 +387,10 @@ function CommandLineSection() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex gap-3">
-        <TerminalSquare aria-hidden size={20} strokeWidth={1.75} className="mt-0.5 shrink-0 text-ink-3" />
-        <p className="text-[16px] leading-6 text-ink">
-          Run <code className="rounded-[6px] bg-white/80 px-1.5 py-0.5 text-[15px]">intervous login</code> once in Terminal. The command line then
-          works as you, with the same access.
-        </p>
-      </div>
+      <p className="text-[16px] leading-6 text-ink">
+        Run <code className="rounded-[6px] bg-white/80 px-1.5 py-0.5 text-[15px]">intervous login</code> once in Terminal. The command line then works
+        as you, with the same access.
+      </p>
 
       <dl className="flex flex-wrap items-baseline justify-between gap-2 rounded-[14px] bg-white/60 px-4 py-3">
         <dt className="text-[15px] text-ink-2">Last change from the command line</dt>
@@ -371,7 +424,10 @@ function CommandLineSection() {
                 >
                   <CompanyMark name={e.app.company_name ?? "?"} logoUrl={e.app.company_logo_url} size={36} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[16px] font-medium text-ink">{eventLine(e).label}</span>
+                    <span className="flex items-center gap-2">
+                      <span aria-hidden className={cx("size-2 shrink-0 rounded-full", eventDot(e.kind))} />
+                      <span className="truncate text-[16px] font-medium text-ink">{eventLine(e).label}</span>
+                    </span>
                     <span className="block truncate text-[14px] text-ink-2">
                       {e.app.company_name} · {e.app.role}
                     </span>

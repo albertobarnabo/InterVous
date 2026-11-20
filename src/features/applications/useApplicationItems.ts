@@ -1,5 +1,6 @@
 "use client";
 import { useMemo } from "react";
+import { resolveSettings, type UserSettings as CoreSettings } from "../../../lib/core";
 import { FIXTURE_MODE, todayIn, useApplications, useResource, useSettings } from "../../../lib/data";
 import { fixtureToday, loadFixture } from "../../../lib/data/fixture";
 import { buildItems, type AppItem } from "./model";
@@ -15,6 +16,8 @@ export function useToday(timeZone: string | undefined): string | null {
 export type ApplicationItems = {
   items: AppItem[] | undefined;
   today: string | null;
+  /** The thresholds the rows were measured against (defaults filled in). */
+  settings: CoreSettings;
   loading: boolean;
   refreshing: boolean;
   error: Error | null;
@@ -34,9 +37,12 @@ export function useApplicationItems(): ApplicationItems {
     return buildItems(apps.data, settings.data, today);
   }, [apps.data, settings.data, today, settingsReady]);
 
+  const resolved = useMemo(() => resolveSettings((settings.data ?? null) as Partial<CoreSettings> | null), [settings.data]);
+
   return {
     items,
     today,
+    settings: resolved,
     loading: items === undefined && !apps.error,
     refreshing: apps.refreshing,
     error: apps.error,

@@ -17,6 +17,8 @@ const desc = (k) => (a, b) => String(b[k] ?? '').localeCompare(String(a[k] ?? ''
 /** Same order as the Applications page: latest activity / longest wait / newest CV / latest first. */
 const SORTS = {
   interviews: desc('last_activity_at'),
+  // waiting for an interview's result: the oldest interview first (latest activity last)
+  result: (a, b) => String(a.last_activity_at ?? '').localeCompare(String(b.last_activity_at ?? '')),
   waiting: (a, b) => (b.waiting_days ?? -1) - (a.waiting_days ?? -1),
   not_sent: desc('cv_built_on'),
   closed: desc('updated_at'),

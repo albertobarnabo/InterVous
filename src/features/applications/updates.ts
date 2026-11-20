@@ -3,11 +3,11 @@
 // interview, rejected, offer, no reply), a date, then one undoable write through recordUpdate().
 // The same events the application page's "What happened?" buttons log, so the database moves
 // the status the same way.
-import { CalendarClock, CircleX, Hourglass, MessageSquareReply, Send, Trophy, type LucideIcon } from 'lucide-react';
+import { CalendarCheck, CalendarClock, CircleX, Hourglass, MessageSquareReply, Send, Trophy, type LucideIcon } from 'lucide-react';
 import { useCallback } from 'react';
 import { formatShort, interviewTypeLabel, lowerFirst, type InterviewType, type Phase } from '../../../lib/core';
 import { recordUpdate, type NewEvent } from '../../../lib/data';
-import { useToast } from '@/ui';
+import { useToast, type Tone } from '@/ui';
 
 export type UpdateChoice = 'reply' | 'interview' | 'interview_done' | 'rejected' | 'offer' | 'no_reply';
 
@@ -15,6 +15,11 @@ export type ChoiceInfo = {
     id: UpdateChoice;
     label: string;
     icon: LucideIcon;
+    /**
+     * Its colour family (@/ui tone.ts): news from the company (a reply, an interview) is secondary, an
+     * offer is primary (how it turns out), a rejection or closing it stays neutral (null).
+     */
+    tone: Tone | null;
     /** Label of the date field once the choice is made. */
     when: string;
     /** The date may be in the future (an interview that is booked). */
@@ -30,21 +35,21 @@ const BEFORE_INTERVIEW: Phase[] = ['draft', 'skipped', 'applied', 'screening', '
 
 /** The choices that make sense for where an application stands. */
 export function choicesFor(phase: Phase): ChoiceInfo[] {
-    const rejected: ChoiceInfo = { id: 'rejected', label: 'Rejected', icon: CircleX, when: 'When did they say no?' };
-    const offer: ChoiceInfo = { id: 'offer', label: 'Offer', icon: Trophy, when: 'When did the offer come?' };
-    const noReply: ChoiceInfo = { id: 'no_reply', label: 'No reply', icon: Hourglass, when: '', immediate: true };
+    const rejected: ChoiceInfo = { id: 'rejected', label: 'Rejected', icon: CircleX, tone: null, when: 'When did they say no?' };
+    const offer: ChoiceInfo = { id: 'offer', label: 'Offer', icon: Trophy, tone: 'primary', when: 'When did the offer come?' };
+    const noReply: ChoiceInfo = { id: 'no_reply', label: 'No reply', icon: Hourglass, tone: null, when: '', immediate: true };
     if (phase === 'interviewing') {
         return [
-            { id: 'interview_done', label: 'Interview done', icon: MessageSquareReply, when: 'When was the interview?' },
-            { id: 'interview', label: 'Another interview', icon: CalendarClock, when: 'When is it?', future: true },
+            { id: 'interview_done', label: 'Interview done', icon: CalendarCheck, tone: 'secondary', when: 'When was the interview?' },
+            { id: 'interview', label: 'Another interview', icon: CalendarClock, tone: 'secondary', when: 'When is it?', future: true },
             rejected,
             offer,
             noReply,
         ];
     }
     const list: ChoiceInfo[] = [
-        { id: 'reply', label: 'Got a reply', icon: MessageSquareReply, when: 'When did they reply?' },
-        { id: 'interview', label: 'Interview', icon: CalendarClock, when: 'When is the interview?', future: true },
+        { id: 'reply', label: 'Got a reply', icon: MessageSquareReply, tone: 'secondary', when: 'When did they reply?' },
+        { id: 'interview', label: 'Interview', icon: CalendarClock, tone: 'secondary', when: 'When is the interview?', future: true },
         rejected,
     ];
     if (phase !== 'offer') list.push(offer);

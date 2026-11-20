@@ -2,11 +2,14 @@
 // The two small dialogs behind the list's and Home's buttons:
 //   UpdateDialog  "What happened with Apple?": pick what happened, the date, Save.
 //   SentDialog    "When did you send it?": the date, Save.
-// Both write through useUpdates() (one undoable recordUpdate each).
+// Both write through useUpdates() (one undoable recordUpdate each). Each choice wears its colour
+// family (updates.ts): a reply or an interview indigo, an offer teal; sending is orange.
+import { Send, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { InterviewType, Phase } from "../../../lib/core";
-import { Button, CompanyMark, DateInput, Dialog, Field, cx } from "@/ui";
+import { Button, CompanyMark, DateInput, Dialog, Field, TONES, cx, type Tone } from "@/ui";
 import { InterviewTypePicker } from "./InterviewTypePicker";
+import { chipClass } from "./look";
 import { choicesFor, useUpdates, type UpdateChoice } from "./updates";
 
 export type DialogTarget = {
@@ -19,10 +22,23 @@ export type DialogTarget = {
   awaitedInterviewOn?: string | null;
 };
 
-function Who({ t }: { t: DialogTarget }) {
+/** The company and role; `badge` pins a small icon in its family's colour to the logo. */
+function Who({ t, badge }: { t: DialogTarget; badge?: { icon: LucideIcon; tone: Tone } }) {
+  const Badge = badge?.icon;
   return (
     <div className="flex items-center gap-3">
-      <CompanyMark name={t.company} logoUrl={t.logoUrl ?? null} size={40} />
+      {/* flex, so the logo sits on no text baseline and the badge meets its corner. */}
+      <span className="relative flex shrink-0">
+        <CompanyMark name={t.company} logoUrl={t.logoUrl ?? null} size={40} />
+        {badge && Badge ? (
+          <span
+            aria-hidden
+            className={cx("absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full ring-2 ring-white", TONES[badge.tone].solid)}
+          >
+            <Badge size={11} strokeWidth={2.5} />
+          </span>
+        ) : null}
+      </span>
       <div className="min-w-0">
         <p className="truncate text-body font-semibold text-ink">{t.company}</p>
         <p className="truncate text-small text-ink-2">{t.role}</p>
@@ -121,13 +137,22 @@ export function UpdateDialog({
                     }
                   }}
                   className={cx(
-                    "flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl px-4 text-left text-body font-medium transition-[background-color,box-shadow] duration-150",
+                    "flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl py-2 pr-4 pl-2 text-left text-body font-medium transition-[background-color,box-shadow] duration-150",
                     on
                       ? "bg-accent-soft text-ink shadow-[0_0_0_1.5px_var(--accent)]"
                       : "bg-white/70 text-ink shadow-[0_0_0_0.5px_rgba(15,23,42,0.14)] hover:bg-white",
                   )}
                 >
-                  <c.icon aria-hidden size={18} strokeWidth={2} className={on ? "text-accent" : "text-ink-2"} />
+                  {/* The selection itself stays teal; the chip says what kind of news it is, solid once picked. */}
+                  <span
+                    aria-hidden
+                    className={cx(
+                      "flex size-8 shrink-0 items-center justify-center rounded-[10px] transition-colors duration-150",
+                      on ? (c.tone ? TONES[c.tone].solid : "bg-white text-ink-2 shadow-[0_0_0_0.5px_rgba(15,23,42,0.12)]") : chipClass(c.tone),
+                    )}
+                  >
+                    <c.icon size={16} strokeWidth={2.25} />
+                  </span>
                   {c.label}
                 </button>
               );
@@ -196,7 +221,8 @@ export function SentDialog({ target, today, onClose }: { target: DialogTarget | 
     >
       {t ? (
         <form onSubmit={submit} className="flex flex-col gap-5">
-          <Who t={t} />
+          {/* Sending is yours: the orange family. */}
+          <Who t={t} badge={{ icon: Send, tone: "tertiary" }} />
           <div className="flex flex-wrap items-end gap-3">
             <Field label="Date sent">
               <DateInput value={date} max={today} onChange={(e) => setDate(e.target.value)} required autoFocus />

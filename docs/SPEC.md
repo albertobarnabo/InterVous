@@ -221,7 +221,7 @@ Layout:
 Sections:
 - **API keys:** the current `KeysPanel` content, inline.
 - **Avatar.**
-- **AI model for "From link":** moved here from the dashboard filter bar, and stored in `localStorage` under `iv.scrapeModel`.
+- **Reading job links:** no setting. "From link" uses no AI model (2.9); a Tavily key, under API keys, lets it read the pages a server cannot.
 - **Thresholds:** the `user_settings` row.
 - **Command line:**
   - The text: "Run `intervous login` once in Terminal. The CLI acts as you, under the same access rules."
@@ -237,9 +237,11 @@ Sections:
 ### 2.9 New application (web)
 
 - A sheet with three modes:
-  - **From link:** the existing scrape route.
+  - **From link:** `POST /api/scrape-job` reads the post with no AI model. The server fetches the page through the SSRF guard and reads, in this order: the schema.org `JobPosting` most boards embed, the page title and meta tags (Greenhouse's "Job Application for X at Y", Ashby's "X @ Y"), then set phrases in the text (`lib/core/posting.mjs`). With a Tavily key, Tavily's extract reads pages that need JavaScript or turn servers away, and a Tavily search answers when the company or role is still missing. It fills company, role, location, work mode, seniority (from the title, else from the years asked), pay as written (amounts, currency and period only when plain), closing date (today to a year ahead) and what the post says about visa sponsorship; the post itself is saved as `jd_snapshot` ("Read from the link"). A link to one job that lands on its list of jobs is a removed posting.
   - **Manual.**
-  - **Paste JD:** stores the pasted text as `jd_snapshot`.
+  - **Paste JD:** stores the pasted text as `jd_snapshot`, and reads the same facts from it.
+- **Visa:** "Do you need a visa for it?" starts from your own applications in the job's country, when they all agree (`visaFromHistory`). The posting's own words about sponsorship are shown beside it, with a warning when you need a visa and it says it cannot sponsor.
+- What was read is shown for checking before anything is saved; a field you change is not overwritten by a later read.
 - All three write `phase`.
 - Errors are parsed from the JSON `{error}`, never shown as raw text.
 
@@ -307,6 +309,16 @@ The tokens are defined on `:root` and mapped in `@theme inline`. Dark mode appli
 | `--accent-ink` | #FFFFFF | #15140F | Text on the accent (6.3:1 and 7.9:1) |
 | `--accent-soft` | #E3F0EE | #1F3533 | Selected states |
 | `--danger` | #A3302A | #F2A49D | Destructive actions |
+| `--accent-vivid` | #009688 | | Chart marks of the primary family (never text) |
+| `--secondary` / `-ink` / `-soft` / `-vivid` | #4B4BC4 / #FFFFFF / #ECEDFE / #5B5BD6 | | Secondary family: text (5.8:1 on its tint), white on it, tint, chart marks |
+| `--tertiary` / `-ink` / `-soft` / `-vivid` | #A84A18 / #FFFFFF / #FDEEE4 / #D9692E | | Tertiary family: text (5.1:1 on its tint), white on it, tint, chart marks |
+
+**Colour families** (`src/ui/tone.ts`, `TONES` from `@/ui`). Three families, one meaning each, everywhere:
+- **Primary (teal):** what to do and how it turns out: main actions, links, focus, offers, the next step.
+- **Secondary (indigo):** what companies send back: replies, interviews, contacts, what is coming up.
+- **Tertiary (orange):** what you send: applications sent, CVs, answers, drafts to send, the weekly goal.
+
+Colour goes on icon chips, dots, tags, timeline markers and chart marks, not on large surfaces; status pills keep their own colours. The three `-vivid` shades pass the dataviz palette checks together (lightness band, chroma floor, colour-blind separation, 3:1 against the surface) and are for marks only, never text. `scripts/contrast.mjs` checks every text pair of the families, including text on glass.
 
 **Phase pills** are always a word, never colour alone, and pair an 8px dot with text on a tint. These are the computed contrast ratios:
 

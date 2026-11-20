@@ -1,18 +1,18 @@
 "use client";
-// /applications: every application, one readable row each, with search and one simple filter
-// (All · Waiting · Interviews · Not sent · Closed). The filter and the search live in the URL
-// (?show=waiting&q=apple), so Home's tiles link straight to a filter.
-import { Plus, Search, X } from "lucide-react";
+// /applications: every application, one row each, grouped by where it stands: Interviews, Waiting for
+// a result (interviewed, their answer pending), Waiting for a reply, Not sent yet, Closed. Tiles on
+// top filter the list (with counts, logos and one headline each) and a search box narrows it. The
+// filter and the search live in the URL (?show=result&q=apple), so Home's tiles link straight to one.
+import { Inbox, Plus, Search, SearchX, Send, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { STATUS_GROUPS } from "../../../lib/core";
+import { STATUS_GROUPS, groupHints } from "../../../lib/core";
 import {
   Button,
   Callout,
   ConfirmDialog,
   EmptyState,
   IconButton,
-  PageHeader,
-  SegmentedControl,
+  Skeleton,
   SkeletonRow,
   controlClass,
   cx,
@@ -20,10 +20,14 @@ import {
   useToast,
 } from "@/ui";
 import { deleteApplication } from "../../../lib/data";
+import { copyText, followUpLine } from "@/features/today/actions";
 import { ApplicationList } from "./ApplicationList";
 import type { RowHandlers } from "./AppRow";
+import { GroupTiles } from "./GroupTiles";
+import { GROUP_LOOK } from "./look";
 import { closedView, deleteWarning, isDisposable, leftoverText, matchesQuery, showCounts, toGroups, type AppItem, type Show } from "./model";
 import { SentDialog, UpdateDialog, type DialogTarget } from "./UpdateDialog";
+import { useUpdates } from "./updates";
 import { useApplicationItems } from "./useApplicationItems";
 import { useListState } from "./useListState";
 import { useUndoableDelete } from "./useUndoableDelete";
@@ -100,25 +104,44 @@ function afterDialogGone(run: () => void) {
   watch.observe(document.body, { childList: true, subtree: true });
 }
 
+/** Runs once the row's button has left its old place (the row moved to another group, or went). */
+function afterRowGone(id: number, run: () => void) {
+  const gone = () => !document.querySelector(`[data-item-id="${id}"] [aria-label^="Close as no reply"]`);
+  if (gone()) return run();
+  const watch = new MutationObserver(() => {
+    if (!gone()) return;
+    watch.disconnect();
+    run();
+  });
+  watch.observe(document.body, { childList: true, subtree: true });
+  setTimeout(() => watch.disconnect(), 5000);
+}
+
 /** Focus moves only for the keyboard: a mouse or a finger has no position to lose. */
 const usingKeyboard = () => !!document.activeElement?.matches(":focus-visible");
 
-function headline(items: AppItem[]): string {
-  if (!items.length) return "Every job you apply to, and where it stands.";
-  const n = items.length;
-  return `${n} ${n === 1 ? "application" : "applications"}. Open one to see the CV you sent and what happened.`;
+/**
+ * The icon of "Nothing here.": a search that found nothing, or the empty group in its own colour
+ * family (an empty Closed list is good news, so teal rather than grey).
+ */
+function emptyLook(show: Show, searching: boolean) {
+  if (searching) return { icon: SearchX, tone: "primary" as const };
+  if (show === "all") return { icon: Inbox, tone: "primary" as const };
+  const look = GROUP_LOOK[show];
+  return { icon: look.icon, tone: look.tone ?? "primary" };
 }
 
 export function ApplicationsScreen() {
-  const { items: allItems, today, loading, error, refetch } = useApplicationItems();
+  const { items: allItems, today, settings, loading, error, refetch } = useApplicationItems();
   const toast = useToast();
+  const updates = useUpdates();
   const { hidden, remove, tooSoon } = useUndoableDelete();
   // Rows waiting out their Undo window are already gone as far as this page is concerned.
   const items = useMemo(() => allItems?.filter((it) => !hidden.has(it.id)), [allItems, hidden]);
   const [state, update] = useListState();
   const [q, setQ] = useSearch(state.q, update);
   const [sentFor, setSentFor] = useState<DialogTarget | null>(null);
-  const [updateFor, setUpdateFor] = useState<DialogTarget | null>(null);
+  const [updateFor, setUpdateFor] = useState<{ target: DialogTarget; title?: string } | null>(null);
   const [deleteFor, setDeleteFor] = useState<AppItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const focusAfterDialog = useRef<number | "search" | null>(null);
@@ -142,17 +165,39 @@ export function ApplicationsScreen() {
     [groups, state.why, closedPage],
   );
 
-  const options = useMemo(
-    () => [
-      { value: "all" as Show, label: "All", count: counts.all },
-      ...STATUS_GROUPS.map((g) => ({ value: g.id as Show, label: g.short, count: counts[g.id] })),
-    ],
-    [counts],
-  );
+  // One headline per tile (the next interview, the longest wait for a result...), over the rows the search keeps.
+  const hints = useMemo(() => (today ? groupHints(searched.map((it) => it.d), settings, today) : null), [searched, settings, today]);
 
   const handlers: RowHandlers = {
     onMarkSent: (it) => setSentFor(toTarget(it)),
-    onUpdate: (it) => setUpdateFor(toTarget(it)),
+    onUpdate: (it) => setUpdateFor({ target: toTarget(it), title: it.group === "result" ? `How did the ${it.company} interview go?` : undefined }),
+    onFollowUp: (it) => {
+      if (!today) return;
+      const line = followUpLine({ contactName: null, role: it.role, appliedOn: it.d.appliedOn, today });
+      void copyText(line).then((ok) =>
+        toast.show({
+          kind: ok ? "success" : "info",
+          text: ok ? `Copied. Paste it into an email to your contact: “${line}”` : `Copy this line into an email: “${line}”`,
+          duration: 12000,
+          action: {
+            label: "I sent it",
+            run: () =>
+              void updates.followedUp(toTarget(it), today).catch((e) => toast.show({ kind: "error", text: `Not saved: ${e instanceof Error ? e.message : "try again."}` })),
+          },
+        }),
+      );
+    },
+    onNoReply: (it) => {
+      if (!today) return;
+      // The row moves to Closed and its button goes: the keyboard moves on to a neighbour, as on delete.
+      const focus = usingKeyboard() ? neighbourOf(it.id, closedRows) : null;
+      void updates
+        .markNoReply([toTarget(it)], today)
+        .then(() => {
+          if (focus !== null) afterRowGone(it.id, () => focusRow(focus));
+        })
+        .catch((e) => toast.show({ kind: "error", text: `Not saved: ${e instanceof Error ? e.message : "try again."}` }));
+    },
     onDelete: (it) => {
       if (tooSoon()) return;
       const byKeyboard = usingKeyboard();
@@ -202,15 +247,18 @@ export function ApplicationsScreen() {
   };
 
   const showLabel = STATUS_GROUPS.find((g) => g.id === state.show)?.label.toLowerCase();
+  const empty = emptyLook(state.show, !!q.trim());
 
   return (
     <div className="iv-page pb-10">
-      <div className="mx-auto w-full max-w-[960px]">
+      <div className="mx-auto w-full max-w-[1240px]">
         {/* "Add a job" lives in the top bar on every page; no second copy here. */}
-        <PageHeader title="Applications" description={headline(items ?? [])} />
-
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div className="relative w-full md:max-w-xs">
+        <header className="flex flex-col gap-4 pt-8 pb-6 sm:flex-row sm:items-end sm:justify-between sm:pt-10">
+          <div className="min-w-0">
+            <h1 className="text-h1-sm text-ink sm:text-h1">Applications</h1>
+            <p className="sr-only">{items ? `${items.length} applications.` : ""}</p>
+          </div>
+          <div className="relative w-full sm:max-w-xs">
             <label htmlFor="applications-search" className="sr-only">
               Search applications
             </label>
@@ -233,23 +281,25 @@ export function ApplicationsScreen() {
               </span>
             ) : null}
           </div>
-          {/* Phones: no counts and tighter segments, so all five fit 343px without scrolling. */}
-          <SegmentedControl
-            aria-label="Show"
-            options={options.map(({ value, label }) => ({ value, label }))}
+        </header>
+
+        {items && today && hints ? (
+          <GroupTiles
+            groups={STATUS_GROUPS}
+            counts={counts}
+            hints={hints}
+            items={searched}
+            today={today}
             value={state.show}
             onChange={(show) => update({ show })}
-            fullWidth
-            className="sm:hidden [&>button]:px-2"
           />
-          <SegmentedControl
-            aria-label="Show"
-            options={options}
-            value={state.show}
-            onChange={(show) => update({ show })}
-            className="hidden sm:inline-flex"
-          />
-        </div>
+        ) : (
+          <div aria-hidden className="grid grid-cols-3 gap-2.5 sm:gap-3 lg:grid-cols-6">
+            {Array.from({ length: 6 }, (_, i) => (
+              <Skeleton key={i} className="h-[92px] rounded-[20px] sm:h-[132px]" />
+            ))}
+          </div>
+        )}
 
         <div className="mt-8">
           {error && !items ? (
@@ -272,6 +322,8 @@ export function ApplicationsScreen() {
             </div>
           ) : items.length === 0 ? (
             <EmptyState
+              icon={Send}
+              tone="tertiary"
               title="No applications yet."
               body="Paste the link of a job you want to apply to. InterVous keeps the CV you send and tracks the reply."
               action={
@@ -282,6 +334,8 @@ export function ApplicationsScreen() {
             />
           ) : shown.length === 0 ? (
             <EmptyState
+              icon={empty.icon}
+              tone={empty.tone}
               title="Nothing here."
               body={
                 q.trim()
@@ -305,6 +359,7 @@ export function ApplicationsScreen() {
               grouped={state.show === "all"}
               h={handlers}
               closed={{ why: state.why, page: closedPage, onChange: update }}
+              settings={settings}
             />
           )}
         </div>
@@ -313,7 +368,7 @@ export function ApplicationsScreen() {
       {today ? (
         <>
           <SentDialog target={sentFor} today={today} onClose={() => setSentFor(null)} />
-          <UpdateDialog target={updateFor} today={today} onClose={() => setUpdateFor(null)} />
+          <UpdateDialog target={updateFor?.target ?? null} title={updateFor?.title} today={today} onClose={() => setUpdateFor(null)} />
         </>
       ) : null}
       <ConfirmDialog

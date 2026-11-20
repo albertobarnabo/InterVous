@@ -10,18 +10,18 @@ import {
   DialogPanel,
   DialogTitle,
 } from "@headlessui/react";
-import { ArrowLeft, CornerDownLeft, Search } from "lucide-react";
+import { ArrowLeft, CornerDownLeft, MessageSquareReply, Search, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../../contexts/AuthContext";
 import { appPath, formatShort, interviewTypeLabel, type InterviewType } from "../../../lib/core";
 import { logEvent, updateApplication, useApplications, type Application, type EventKind } from "../../../lib/data";
-import { Button, CompanyMark, DateInput, Field, Input, Kbd, StatusPill, cx, useToast } from "@/ui";
+import { Button, CompanyMark, DateInput, Field, Input, Kbd, StatusPill, TONES, cx, useToast } from "@/ui";
 import { OPEN_PALETTE, onShellEvent, openShortcuts } from "@/ui/events";
 import { listCompanies } from "@/app/(app)/companies/_lib/companies";
 import { openNewApplicationWith } from "@/features/new-application/events";
 import { InterviewTypePicker } from "@/features/applications/InterviewTypePicker";
-import { grouped, search, type PaletteCommand, type PaletteItem } from "./items";
+import { GROUP_TONE, grouped, search, type PaletteCommand, type PaletteItem, type PaletteTone } from "./items";
 import { useToday } from "./useToday";
 
 type Step = { type: "sent"; app: Application } | { type: "reply"; app: Application } | null;
@@ -162,7 +162,8 @@ export function CommandPalette() {
               <ComboboxOptions static className="max-h-[min(60vh,440px)] overflow-y-auto overscroll-contain p-2 empty:hidden">
                 {groups.map((g) => (
                   <div key={g.group} role="presentation" className="pb-1 [&+&]:border-t [&+&]:border-ink/[0.06] [&+&]:pt-1">
-                    <p role="presentation" className="px-3 pb-1 pt-2 text-caption text-ink-2">
+                    <p role="presentation" className="flex items-center gap-2 px-3 pb-1 pt-2 text-caption text-ink-2">
+                      <span aria-hidden className={cx("size-1.5 rounded-full", markClass(GROUP_TONE[g.group]))} />
                       {g.group}
                     </p>
                     {g.items.map((it) => (
@@ -220,12 +221,17 @@ export function CommandPalette() {
   );
 }
 
+/** A group heading's dot: the family's mark colour, or a grey one. */
+const markClass = (tone: PaletteTone) => (tone === "neutral" ? "bg-ink/25" : TONES[tone].mark);
+/** An icon chip: the family's tint with its colour on it, or neutral grey (pages, plumbing). */
+const chipClass = (tone: PaletteTone) => (tone === "neutral" ? "bg-ink/[0.06] text-ink-2" : TONES[tone].chip);
+
 function ItemIcon({ item }: { item: PaletteItem }) {
   if (item.mark) return <CompanyMark name={item.mark.name} logoUrl={item.mark.logoUrl} size={28} />;
   const Icon = item.icon;
   return (
-    <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
-      {Icon ? <Icon size={16} strokeWidth={1.75} /> : null}
+    <span aria-hidden className={cx("flex size-7 shrink-0 items-center justify-center rounded-[9px]", chipClass(item.tone ?? "neutral"))}>
+      {Icon ? <Icon size={15} strokeWidth={2} /> : null}
     </span>
   );
 }
@@ -303,7 +309,16 @@ function StepForm({ step, onBack, onDone }: { step: NonNullable<Step>; onBack: (
         </span>
       </div>
       <div className="flex flex-col gap-4 px-4 py-5">
-        <p className="text-h3 text-ink">{step.type === "sent" ? "When did you send it?" : "What came back?"}</p>
+        {/* What you send is tertiary orange, what comes back secondary indigo (src/ui/tone.ts). */}
+        <p className="flex items-center gap-2.5 text-h3 text-ink">
+          <span
+            aria-hidden
+            className={cx("flex size-8 shrink-0 items-center justify-center rounded-[10px]", TONES[step.type === "sent" ? "tertiary" : "secondary"].chip)}
+          >
+            {step.type === "sent" ? <Send size={16} strokeWidth={2.25} /> : <MessageSquareReply size={16} strokeWidth={2.25} />}
+          </span>
+          {step.type === "sent" ? "When did you send it?" : "What came back?"}
+        </p>
         {step.type === "reply" ? (
           <div role="radiogroup" aria-label="Kind of reply" className="flex flex-wrap gap-1.5">
             {REPLY_KINDS.map((k) => (

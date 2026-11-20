@@ -1,37 +1,30 @@
 "use client";
-// /home (the old Today and Insights pages, made simple). From top to bottom:
-//   1 a greeting and ONE summary sentence
-//   2 "Do this now": at most 3 cards, one plain sentence and one button each
-//   3 four status tiles, each a link to the filtered Applications list
-//   4 "What we've learned so far": at most 3 plain sentences
-//   5 "From application to offer": applications per interview and the pass rate at each stage (Analytics.tsx)
-//   6 "How InterVous works": the three steps, and Add a job
-// Every sentence and number comes from lib/core (buildHome, computeAnalytics). This file renders and
-// wires the buttons to lib/data writes (each with Undo). "Not now" lives in localStorage (dismissed.ts).
-import { CheckCircle2, FileText, Hourglass, Lightbulb, ListChecks, MessageSquareReply, Plus, RotateCw, Send, Target, X, type LucideIcon } from "lucide-react";
+// /home (the old Today and Insights pages, made simple), a bento board on wide screens:
+//   header     a greeting, the date and the week of the search, the next interview
+//   row 1      the five status groups (count + who is in them)
+//   row 2      "Do this now": at most 3 actions, one button each · this week against the weekly goal, and
+//              "Coming up": interviews booked, answers awaited
+//              ("What we've learned", at most 3 short insights, under "Do this now")
+//   numbers    the funnel from application to offer, pass rate by kind of interview, applications per week
+//   (new users) "How InterVous works": the three steps, and Add a job
+// Every sentence and number comes from lib/core (buildHome, buildBoard, computeAnalytics). This file
+// renders and wires the buttons to lib/data writes (each with Undo). "Not now" lives in localStorage.
+import { CalendarClock, Plus, RotateCw } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "../../../contexts/AuthContext";
-import { addDays, appPath, buildContext, buildHome, buildToday, formatDay, type ConfirmQuestion, type HomeAction, type StatusGroupId } from "../../../lib/core";
+import { addDays, appPath, buildBoard, buildContext, buildHome, buildToday, formatDay, type ConfirmQuestion, type HomeAction } from "../../../lib/core";
 import { updateApplication } from "../../../lib/data";
-import {
-  ActionCard,
-  Button,
-  Callout,
-  GlassCard,
-  IconButton,
-  Section,
-  Skeleton,
-  SkeletonRow,
-  StatTile,
-  Steps,
-  openNewApplication,
-  phaseVars,
-  useToast,
-} from "@/ui";
+import { BRAND_GRADIENT, Button, Callout, CompanyMark, GlassCard, Skeleton, Steps, cx, openNewApplication, useToast } from "@/ui";
 import { SentDialog, UpdateDialog, type DialogTarget } from "@/features/applications/UpdateDialog";
 import { useUpdates } from "@/features/applications/updates";
 import { copyText, followUpLine } from "./actions";
 import { Analytics } from "./Analytics";
+import { ComingUp } from "./board/ComingUp";
+import { DoThisNow } from "./board/DoThisNow";
+import { Learned } from "./board/Learned";
+import { StatusTiles, type AppMark } from "./board/StatusTiles";
+import { WeekGoal } from "./board/WeekGoal";
 import { ConfirmFlow } from "./ConfirmFlow";
 import { FOREVER, snoozeUntil, SNOOZE_DAYS, useDismissed } from "./dismissed";
 import { useCoreInput } from "./useCoreInput";
@@ -40,8 +33,8 @@ import { useLogos } from "./useLogos";
 
 function Frame({ children }: { children: ReactNode }) {
   return (
-    <div className="iv-page pb-12">
-      <div className="mx-auto flex w-full max-w-[880px] flex-col gap-12 pt-8 sm:pt-12">{children}</div>
+    <div className="mx-auto w-full max-w-[1240px] px-4 pt-6 pb-16 sm:px-6 sm:pt-8 lg:px-8">
+      <div className="flex flex-col gap-6 lg:gap-8">{children}</div>
     </div>
   );
 }
@@ -49,13 +42,19 @@ function Frame({ children }: { children: ReactNode }) {
 function Loading() {
   return (
     <Frame>
-      <div aria-busy="true" aria-label="Loading Home" className="flex flex-col gap-3">
-        <Skeleton className="h-9 w-64" />
-        <Skeleton className="h-5 w-96 max-w-full" />
-        <div className="mt-10 flex flex-col gap-3">
-          <SkeletonRow />
-          <SkeletonRow />
-          <SkeletonRow />
+      <div aria-busy="true" aria-label="Loading Home" className="flex flex-col gap-6">
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-4 w-56" />
+          <Skeleton className="h-9 w-72" />
+        </div>
+        <div className="grid gap-4 lg:grid-cols-12">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-6 lg:col-span-12 lg:grid-cols-5 lg:gap-4">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <Skeleton key={i} className={cx("h-[148px] rounded-[20px] lg:col-span-1", i < 3 ? "sm:col-span-2" : "sm:col-span-3", i === 4 && "col-span-2")} />
+            ))}
+          </div>
+          <Skeleton className="h-96 rounded-[20px] lg:col-span-8" />
+          <Skeleton className="h-96 rounded-[20px] lg:col-span-4" />
         </div>
       </div>
     </Frame>
@@ -77,22 +76,14 @@ function firstName(user: { email?: string | null; user_metadata?: Record<string,
   return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
 }
 
-const GROUP_ICON: Partial<Record<HomeAction["type"], LucideIcon>> = {
-  confirm_facts: ListChecks,
-  no_reply: Hourglass,
-  fix_base_cv: FileText,
-};
+const WEEKDAY_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTH_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-/** The colour dot of each tile: the status it mostly holds. */
-const TILE_PHASE: Record<StatusGroupId, string> = { waiting: "applied", interviews: "interviewing", not_sent: "draft", closed: "no_reply" };
-
-const LEARNED_ICON: Record<string, LucideIcon> = {
-  replies: MessageSquareReply,
-  gap: Target,
-  likely_closed: Hourglass,
-  reply_time: Lightbulb,
-  sent_within: Send,
-};
+/** "Friday, 20 November". */
+function longDate(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${WEEKDAY_LONG[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}, ${d} ${MONTH_LONG[m - 1]}`;
+}
 
 export function HomeView() {
   const core = useCoreInput();
@@ -112,6 +103,7 @@ export function HomeView() {
   const [busy, setBusy] = useState<string | null>(null);
 
   const home = useMemo(() => (core.input ? buildHome(core.input, { dismissed }) : null), [core.input, dismissed]);
+  const board = useMemo(() => (core.input ? buildBoard(core.input) : null), [core.input]);
   // Applications waiting for an interview's result, with that interview's day ("Interview done" defaults to it).
   const awaited = useMemo(
     () => new Map(core.input ? buildContext(core.input).all.filter((d) => d.awaitingResult).map((d) => [d.id, d.lastInterviewOn]) : []),
@@ -141,7 +133,7 @@ export function HomeView() {
       </Frame>
     );
   }
-  if (!home || !today || !core.raw || !core.input) return <Loading />;
+  if (!home || !board || !today || !core.raw || !core.input) return <Loading />;
 
   const apps = core.raw.apps;
   const target = (a: { appId: number; company: string; role: string; phase: string }): DialogTarget => ({
@@ -237,130 +229,99 @@ export function HomeView() {
   };
 
   const name = firstName(user as Parameters<typeof firstName>[0]);
+  const byId = new Map(apps.map((x) => [Number(x.id), x]));
+  const marks = (id: number): AppMark | null => {
+    const row = byId.get(id);
+    return row ? { name: row.company_name ?? "?", logoUrl: logos.get(id) ?? null } : null;
+  };
+  const next = board.upcoming[0] ?? null;
+  const fewApps = apps.length < 3;
 
   return (
     <Frame>
-      {/* 1 Greeting */}
-      <header>
-        <h1 className="text-h1-sm text-ink sm:text-h1">{greeting(name)}</h1>
-        <p className="mt-3 max-w-2xl text-[18px] leading-[1.5] text-ink-2">{home.summary}</p>
+      {/* Greeting */}
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0">
+          <p className="text-small font-medium text-ink-2">
+            {longDate(today)}
+            {board.campaignWeek ? <span className="text-ink-3">{` · week ${board.campaignWeek} of your search`}</span> : null}
+          </p>
+          <h1 className="mt-1 text-h1-sm tracking-[-0.02em] text-ink sm:text-h1">
+            {name ? (
+              <>
+                {greeting(null)},{" "}
+                <span className="bg-clip-text text-transparent" style={{ backgroundImage: BRAND_GRADIENT }}>
+                  {name}
+                </span>
+              </>
+            ) : (
+              <span className="bg-[linear-gradient(100deg,var(--ink)_35%,var(--secondary)_80%,var(--tertiary))] bg-clip-text text-transparent">{greeting(null)}</span>
+            )}
+          </h1>
+          <p className="sr-only">{home.summary}</p>
+        </div>
+        {next ? (
+          <Link
+            href={appPath({ id: next.id, slug: next.slug })}
+            className="group flex cursor-pointer items-center gap-3 rounded-full bg-white/70 py-1.5 pr-4 pl-1.5 shadow-[0_0_0_0.5px_rgba(15,23,42,0.1),0_6px_20px_rgba(15,23,42,0.08)] backdrop-blur-xl transition-[background-color,box-shadow] duration-200 hover:bg-white/90 hover:shadow-[0_0_0_0.5px_rgba(15,23,42,0.12),0_10px_28px_rgba(15,23,42,0.12)]"
+          >
+            <span className="relative">
+              <CompanyMark name={next.company} logoUrl={logos.get(next.id) ?? null} size={36} className="rounded-full" />
+              <span aria-hidden className="absolute -right-0.5 -bottom-0.5 flex size-4 items-center justify-center rounded-full bg-secondary text-secondary-ink ring-2 ring-white">
+                <CalendarClock size={9} strokeWidth={2.5} />
+              </span>
+            </span>
+            <span className="flex flex-col leading-tight">
+              <span className="text-caption text-ink-2">Next interview · {next.inDays === 0 ? "today" : next.inDays === 1 ? "tomorrow" : `in ${next.inDays} days`}</span>
+              <span className="text-small font-semibold text-ink">
+                {next.company} <span className="font-normal text-ink-2">· {next.label}</span>
+              </span>
+            </span>
+          </Link>
+        ) : null}
       </header>
 
-      {/* 2 Do this now */}
-      <Section
-        id="do-this-now"
-        title="Do this now"
-        description={actions.length ? "The most useful things to do today, most important first." : undefined}
-      >
-        {actions.length === 0 ? (
-          <GlassCard padding="md" className="flex items-center gap-4">
-            <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
-              <CheckCircle2 size={22} strokeWidth={2} />
-            </span>
-            <div>
-              <p className="text-body font-medium text-ink">{home.emptyLine}</p>
-              <p className="text-small text-ink-2">When something needs you, it shows up here.</p>
-            </div>
-          </GlassCard>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {actions.map((a) => (
-              <li key={a.key} className="group/card relative">
-                <ActionCard
-                  className="pr-12 sm:pr-14"
-                  text={a.text}
-                  detail={detailOf(a)}
-                  company={a.app ? { name: a.app.company, logoUrl: logos.get(a.app.appId) ?? null } : undefined}
-                  icon={a.app ? undefined : GROUP_ICON[a.type] ?? ListChecks}
-                  action={
-                    a.button.id === "open" && a.app
-                      ? { label: a.button.label, href: appPath({ id: a.app.appId, slug: a.app.slug }) }
-                      : { label: a.button.label, onClick: () => press(a), loading: busy === a.key }
-                  }
-                />
-                <IconButton
-                  label={`Not now: hide this for ${SNOOZE_DAYS} days`}
-                  icon={X}
-                  size="sm"
-                  variant="quiet"
-                  onClick={() => notNow(a)}
-                  className="absolute top-2 right-2 text-ink-3"
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-        {home.more > 0 || home.hiddenKeys.length > 0 ? (
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-small text-ink-2">
-            {home.more > 0 ? <span>{home.more === 1 ? "1 more thing comes up after these." : `${home.more} more things come up after these.`}</span> : null}
-            {home.hiddenKeys.length > 0 ? (
-              <Button
-                size="sm"
-                variant="quiet"
-                onClick={() => {
-                  for (const k of home.hiddenKeys) set(k, null);
-                }}
-              >
-                Show {home.hiddenKeys.length} hidden
-              </Button>
-            ) : null}
-          </p>
-        ) : null}
-      </Section>
-
-      {/* 3 Status tiles */}
-      <Section id="where-things-stand" title="Where things stand">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {home.tiles.map((t) => (
-            <StatTile
-              key={t.id}
-              value={t.count}
-              label={t.label}
-              href={`/applications?show=${t.id}`}
-              color={phaseVars(TILE_PHASE[t.id]).fg}
-            />
-          ))}
+      {/* The board: the five status tiles on top; then what to do (and what we've learned) beside this
+          week and what is coming. */}
+      {/* Two stacks that end at their own content (no card is stretched to match the other column). */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start">
+        <div className="flex min-w-0 flex-col gap-4 lg:col-span-8 lg:row-start-2">
+          <DoThisNow
+            actions={actions}
+            more={home.more}
+            hidden={home.hiddenKeys.length}
+            logo={(id) => logos.get(id) ?? null}
+            busy={busy}
+            snoozeDays={SNOOZE_DAYS}
+            detail={detailOf}
+            onPress={press}
+            onNotNow={notNow}
+            onShowHidden={() => {
+              for (const k of home.hiddenKeys) set(k, null);
+            }}
+          />
+          {home.learned.length ? <Learned items={home.learned} /> : null}
         </div>
-      </Section>
+        <StatusTiles groups={board.groups} marks={marks} className="lg:col-span-12 lg:row-start-1" />
+        <div className="flex min-w-0 flex-col gap-4 lg:col-span-4 lg:row-start-2">
+          <WeekGoal week={board.week} />
+          <ComingUp upcoming={board.upcoming} more={board.moreUpcoming} awaiting={board.awaiting} marks={marks} />
+        </div>
+      </div>
 
-      {/* 4 What we've learned */}
-      <Section id="learned" title="What we've learned so far">
-        <GlassCard padding="md">
-          {home.learned.length ? (
-            <ul className="flex flex-col gap-4">
-              {home.learned.map((l) => {
-                const Icon = LEARNED_ICON[l.id] ?? Lightbulb;
-                return (
-                  <li key={l.id} className="flex items-start gap-3">
-                    <span aria-hidden className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
-                      <Icon size={16} strokeWidth={2} />
-                    </span>
-                    <p className="text-body text-ink">{l.text}</p>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="text-body text-ink-2">Nothing to learn yet. Once a few applications have been out for 3 weeks, this fills in.</p>
-          )}
-        </GlassCard>
-      </Section>
-
-      {/* 5 The analytics */}
       <Analytics input={core.input} />
 
-      {/* 6 How it works */}
-      <Section id="how-it-works" title="How InterVous works">
+      {fewApps ? (
         <GlassCard padding="md" className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
-          <Steps
-            aria-label="How InterVous works"
-            items={["Add a job (paste the link)", "Mark it as sent", "Tell InterVous what happened"]}
-          />
-          <Button icon={Plus} onClick={openNewApplication} className="self-start md:self-auto">
+          <div className="flex flex-col gap-3">
+            <h2 className="text-h3 text-ink">How InterVous works</h2>
+            <Steps aria-label="How InterVous works" items={["Add a job (paste the link)", "Mark it as sent", "Tell InterVous what happened"]} />
+          </div>
+          <Button icon={Plus} variant="primary" onClick={openNewApplication} className="self-start md:self-auto">
             Add a job
           </Button>
         </GlassCard>
-      </Section>
+      ) : null}
 
       <ConfirmFlow
         open={confirmOpen}
@@ -380,7 +341,7 @@ export function HomeView() {
 /** The quiet second line of a card: which job it is, or which companies a group covers. */
 function detailOf(a: HomeAction): ReactNode {
   const link = a.link ? (
-    <a href={a.link.href} target="_blank" rel="noreferrer" className="font-medium text-accent underline-offset-2 hover:underline">
+    <a href={a.link.href} target="_blank" rel="noreferrer" className="font-medium text-tertiary underline-offset-2 hover:underline">
       {a.link.label}
     </a>
   ) : null;

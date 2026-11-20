@@ -34,9 +34,15 @@
 //   Feedback        useToast().show({ text, action: { label: "Undo", run } })
 //   Forms           <Field label="Company"><Input /></Field>, Textarea, DateInput, Select, Combobox
 //
+// COLOUR: three families with one meaning each (./tone.ts): primary teal = what to do and how it
+//   turns out; secondary indigo = what companies send back (replies, interviews); tertiary orange =
+//   what you send (applications, CVs, the weekly goal). TONES[tone].chip/.text/.soft/.solid/.mark.
+//   Section, EmptyState, Callout, Chip and Tag take tone="secondary" | "tertiary" too.
 // TEXT: body 16px; secondary text (text-small, 14px) in text-ink-2; labels never under 13px (text-caption).
 // Long text: className="iv-reading" on a GlassCard material="solid". Numbers: "iv-num" (tabular figures).
 export { cx } from "./cx";
+export { TONES, BRAND_GRADIENT } from "./tone";
+export type { Tone } from "./tone";
 export { Button, ButtonLink, IconButton, buttonClass } from "./Button";
 export type { ButtonProps, ButtonLinkProps, IconButtonProps, ButtonVariant, ButtonSize } from "./Button";
 export { GlassCard, GlassCardLink, glassClass } from "./GlassCard";

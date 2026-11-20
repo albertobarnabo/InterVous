@@ -10,7 +10,18 @@ import type { Phase } from "../../../lib/types";
 import { Button, DateInput, Field, Input, Popover, Textarea, cx, useToast } from "@/ui";
 import { InterviewTypePicker } from "../applications/InterviewTypePicker";
 import { shortDate } from "./format";
+import type { DossierTone } from "./glass";
 import type { DossierModel } from "./model";
+
+// The icon of each glass button is in the colour of what the event is (see @/ui tone.ts): what you
+// send in tertiary, what they send back in secondary, the offer in primary; closings stay ink.
+// The label stays ink, and the solid primary button keeps its white icon.
+const ICON_TONE: Record<DossierTone, string> = {
+  primary: "[&>svg]:text-accent",
+  secondary: "[&>svg]:text-secondary",
+  tertiary: "[&>svg]:text-tertiary",
+  neutral: "[&>svg]:text-ink-2",
+};
 
 type Action = "sent" | "reply" | "interview" | "rejected" | "offer" | "no_reply" | "skip";
 
@@ -168,11 +179,14 @@ function AskButton({
   withTime,
   withType,
   primary,
+  tone,
   model,
   action,
 }: {
   label: string;
   icon: LucideIcon;
+  /** The colour family of the event, for the icon. */
+  tone: DossierTone;
   title: string;
   dateLabel: string;
   pastOnly?: boolean;
@@ -189,7 +203,7 @@ function AskButton({
       title={title}
       className="w-[min(22rem,calc(100vw-32px))]"
       trigger={
-        <Button variant={primary ? "primary" : "secondary"} icon={icon}>
+        <Button variant={primary ? "primary" : "secondary"} icon={icon} className={primary ? undefined : ICON_TONE[tone]}>
           {label}
         </Button>
       }
@@ -211,7 +225,21 @@ function AskButton({
   );
 }
 
-function NowButton({ label, icon, model, action, className }: { label: string; icon?: LucideIcon; model: DossierModel; action: Action; className?: string }) {
+function NowButton({
+  label,
+  icon,
+  tone = "neutral",
+  model,
+  action,
+  className,
+}: {
+  label: string;
+  icon?: LucideIcon;
+  tone?: DossierTone;
+  model: DossierModel;
+  action: Action;
+  className?: string;
+}) {
   const toast = useToast();
   const record = useRecord(model);
   const [busy, setBusy] = useState(false);
@@ -220,7 +248,7 @@ function NowButton({ label, icon, model, action, className }: { label: string; i
       variant={icon ? "secondary" : "quiet"}
       icon={icon}
       loading={busy}
-      className={className}
+      className={cx(icon && ICON_TONE[tone], className)}
       onClick={async () => {
         setBusy(true);
         try {
@@ -254,6 +282,7 @@ export function WhatHappened({ model, className }: { model: DossierModel; classN
             action="sent"
             label="Sent it"
             icon={Send}
+            tone="tertiary"
             title="When did you send it?"
             dateLabel="Date sent"
             pastOnly
@@ -261,14 +290,14 @@ export function WhatHappened({ model, className }: { model: DossierModel; classN
           />
         ) : null}
         {phase !== "offer" ? (
-          <AskButton model={model} action="reply" label="Got a reply" icon={MessageSquareReply} title="When did they reply?" dateLabel="Date" pastOnly />
+          <AskButton model={model} action="reply" label="Got a reply" icon={MessageSquareReply} tone="secondary" title="When did they reply?" dateLabel="Date" pastOnly />
         ) : null}
-        <AskButton model={model} action="interview" label="Interview" icon={CalendarClock} title="When is the interview?" dateLabel="Date" withTime withType />
+        <AskButton model={model} action="interview" label="Interview" icon={CalendarClock} tone="secondary" title="When is the interview?" dateLabel="Date" withTime withType />
         {phase !== "rejected" ? (
-          <AskButton model={model} action="rejected" label="Rejected" icon={CircleX} title="When did they say no?" dateLabel="Date" pastOnly />
+          <AskButton model={model} action="rejected" label="Rejected" icon={CircleX} tone="neutral" title="When did they say no?" dateLabel="Date" pastOnly />
         ) : null}
         {phase !== "offer" ? (
-          <AskButton model={model} action="offer" label="Offer" icon={Trophy} title="When did the offer come?" dateLabel="Date" pastOnly />
+          <AskButton model={model} action="offer" label="Offer" icon={Trophy} tone="primary" title="When did the offer come?" dateLabel="Date" pastOnly />
         ) : null}
         {phase !== "no_reply" && !NOT_SENT.includes(phase) ? <NowButton model={model} action="no_reply" label="No reply" icon={Hourglass} /> : null}
         {phase === "draft" ? <NowButton model={model} action="skip" label="Not applying" /> : null}

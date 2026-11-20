@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, Pencil, Plus } from "lucide-react";
+import { Check, Copy, PenLine, Pencil, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { updateAnswer, type JobAnswer } from "../../../lib/data";
 import { Button, Textarea, cx, useToast } from "@/ui";
@@ -123,7 +123,7 @@ export function Answers({ model }: { model: DossierModel }) {
   const answers = model.dossier.answers;
   if (!answers.length) return null;
   return (
-    <Section id="answers" title="Your answers" description="What you wrote in the application form.">
+    <Section id="answers" title="Your answers" icon={PenLine} tone="tertiary" description="What you wrote in the application form.">
       <ul className="flex flex-col gap-6">
         {answers.map((a) => (
           <Answer key={a.id} a={a} />

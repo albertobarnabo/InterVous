@@ -71,6 +71,12 @@ for (const fg of ['ink', 'ink-2', 'ink-3']) {
 }
 for (const bg of ['bg', 'surface', 'accent-soft', ...glassBacks]) pairs.push(['accent', bg]);
 pairs.push(['accent-ink', 'accent'], ['accent-ink', 'accent-hover'], ['ink', 'accent-soft']);
+// The secondary (indigo) and tertiary (orange) families: text on page, glass and their own tint,
+// and white on the solid colour. Their -vivid marks are chart ink, never text, so not listed.
+for (const fam of ['secondary', 'tertiary']) {
+  for (const bg of ['bg', 'surface', `${fam}-soft`, ...glassBacks]) pairs.push([fam, bg]);
+  pairs.push([`${fam}-ink`, fam], ['ink', `${fam}-soft`]);
+}
 for (const bg of ['bg', 'surface', 'danger-soft', ...glassBacks]) pairs.push(['danger', bg]);
 pairs.push(['caution-fg', 'caution-bg']);
 

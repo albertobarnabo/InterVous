@@ -1,38 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getUserAndKeys } from '../../../../lib/backend/serverKeys';
+import { INVALID_KEY, tavilyAnswer } from '../../../../lib/backend/tavily';
 import { companyCore, employerFromJobBoard, isJobBoardUrl, linkFrom, nameFromAnswer, nameFromSite } from '../../../../lib/core';
-
-const TAVILY_URL = 'https://api.tavily.com/search';
-
-async function tavilyAnswer(
-    apiKey: string,
-    query: string,
-    depth: 'basic' | 'advanced' = 'basic'
-): Promise<string> {
-    const res = await fetch(TAVILY_URL, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-            query,
-            search_depth: depth,
-            include_answer: true,
-            max_results: 3,
-        }),
-    });
-
-    if (res.status === 401 || res.status === 403) {
-        throw new Error('INVALID_KEY');
-    }
-    if (!res.ok) {
-        throw new Error(`Tavily request failed (${res.status})`);
-    }
-
-    const data = await res.json();
-    return typeof data.answer === 'string' ? data.answer.trim() : '';
-}
 
 const FETCH_TIMEOUT_MS = 6000;
 const UA = 'Mozilla/5.0 (compatible; InterVous/1.0; +https://albertobarnabo.com/intervous)';
@@ -129,7 +98,7 @@ async function careersAndLogo(apiKey: string, subject: string, saved: string, ho
         }
         return { website: careers, logo_url: domain ? await findLogo(domain) : null };
     } catch (err) {
-        if (err instanceof Error && err.message === 'INVALID_KEY') throw err;
+        if (err instanceof Error && err.message === INVALID_KEY) throw err;
         return { website: null, logo_url: null };
     }
 }
@@ -214,7 +183,7 @@ export async function POST(req: Request) {
             logo_url: found.logo_url,
         });
     } catch (err) {
-        if (err instanceof Error && err.message === 'INVALID_KEY') {
+        if (err instanceof Error && err.message === INVALID_KEY) {
             return NextResponse.json(
                 { error: 'Tavily rejected the API key. Check it in Settings → API keys.' },
                 { status: 401 }
