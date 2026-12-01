@@ -66,7 +66,7 @@ export function CompanyTimeline({ items, today }: { items: readonly AppItem[]; t
                 <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   <StatusPill status={it.phase} label={it.awaiting ? WAITING_FOR_RESULT : undefined} size="sm" />
                   <RoundDots rounds={it.rounds} end={it.awaiting ? "awaiting" : undefined} />
-                  {it.clock ? <WaitClock clock={it.clock} tone={clockTone(it)} className="w-40 max-w-full" /> : null}
+                  {it.clock ? <WaitClock clock={it.clock} tone={clockTone(it)} barClassName="w-40 max-w-full" /> : null}
                   {/* Where a closed one stopped ("Technical interview"), or that the post is gone: plain words. */}
                   {(it.group === "closed" || it.detailKind === "post_gone") && it.detail ? (
                     <span className="text-caption text-ink-2">{it.detail}</span>

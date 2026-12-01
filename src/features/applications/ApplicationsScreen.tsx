@@ -20,7 +20,6 @@ import {
   useToast,
 } from "@/ui";
 import { deleteApplication } from "../../../lib/data";
-import { copyText, followUpLine } from "@/features/today/actions";
 import { ApplicationList } from "./ApplicationList";
 import type { RowHandlers } from "./AppRow";
 import { GroupTiles } from "./GroupTiles";
@@ -171,22 +170,6 @@ export function ApplicationsScreen() {
   const handlers: RowHandlers = {
     onMarkSent: (it) => setSentFor(toTarget(it)),
     onUpdate: (it) => setUpdateFor({ target: toTarget(it), title: it.group === "result" ? `How did the ${it.company} interview go?` : undefined }),
-    onFollowUp: (it) => {
-      if (!today) return;
-      const line = followUpLine({ contactName: null, role: it.role, appliedOn: it.d.appliedOn, today });
-      void copyText(line).then((ok) =>
-        toast.show({
-          kind: ok ? "success" : "info",
-          text: ok ? `Copied. Paste it into an email to your contact: “${line}”` : `Copy this line into an email: “${line}”`,
-          duration: 12000,
-          action: {
-            label: "I sent it",
-            run: () =>
-              void updates.followedUp(toTarget(it), today).catch((e) => toast.show({ kind: "error", text: `Not saved: ${e instanceof Error ? e.message : "try again."}` })),
-          },
-        }),
-      );
-    },
     onNoReply: (it) => {
       if (!today) return;
       // The row moves to Closed and its button goes: the keyboard moves on to a neighbour, as on delete.

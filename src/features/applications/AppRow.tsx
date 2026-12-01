@@ -1,12 +1,12 @@
 "use client";
 // One row of /applications: logo, company and role, then marks instead of sentences (look.ts and
-// Marks.tsx): the next interview as a date leaf, the rounds as dots, the wait as a clock against your
-// own thresholds. Then at most one next step (Prepare, Follow up, Close as no reply) and ONE button
+// Marks.tsx): the next interview as a date leaf, the rounds as dots, the wait as a bar that fills up
+// to your own line. Then at most one next step (Prepare, Close as no reply) and ONE button
 // (Mark as sent / How did it go? / Update). The whole row opens the application page; the buttons sit
 // above the row's link; delete shows on hover or focus (always on touch).
 // The row lays itself out by the width of its card (container queries): marks in their own column
 // when the card is wide, under the name when it is narrow (two groups side by side, phones).
-import { CalendarCheck, Copy, Hourglass, MessageSquareReply, Trash2, Trophy } from "lucide-react";
+import { CalendarCheck, Hourglass, MessageSquareReply, Trash2, Trophy } from "lucide-react";
 import Link from "next/link";
 import { Button, ButtonLink, CompanyMark, IconButton, StatusPill, Tag, cx } from "@/ui";
 import { DateLeaf, RoundDots, WaitClock } from "./Marks";
@@ -16,8 +16,6 @@ export type RowHandlers = {
   onMarkSent: (item: AppItem) => void;
   onUpdate: (item: AppItem) => void;
   onDelete: (item: AppItem) => void;
-  /** Copy a follow-up line, then offer "I sent it". */
-  onFollowUp: (item: AppItem) => void;
   /** Close it as no reply (with Undo). */
   onNoReply: (item: AppItem) => void;
 };
@@ -58,12 +56,6 @@ function NextStep({ item, h }: { item: AppItem; h: RowHandlers }) {
         <ButtonLink size="sm" variant="quiet" href={item.href} icon={CalendarCheck} aria-label={`Prepare for the interview: ${label(item)}`} className="text-accent">
           Prepare
         </ButtonLink>
-      );
-    case "follow_up":
-      return (
-        <Button size="sm" variant="quiet" icon={Copy} onClick={() => h.onFollowUp(item)} aria-label={`Copy a follow-up line: ${label(item)}`} className="text-tertiary">
-          Follow up
-        </Button>
       );
     case "mark_no_reply":
       return (
@@ -121,7 +113,7 @@ function RowMarks({ item }: { item: AppItem }) {
     case "waiting":
       return (
         <span className="flex min-w-0 flex-col gap-1.5">
-          <span className="flex items-center gap-2">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {item.phase === "screening" ? (
               <Tag tone="secondary" className="h-5">
                 <MessageSquareReply aria-hidden size={12} strokeWidth={2.25} />
@@ -131,6 +123,12 @@ function RowMarks({ item }: { item: AppItem }) {
             {item.d.statusUnconfirmed ? (
               <Tag tone="caution" className="h-5" title="InterVous is not sure this was sent">
                 Unconfirmed
+              </Tag>
+            ) : null}
+            {/* A gone post makes a long silence a no sooner (lib/core likelyNoReply): it explains "Close as no reply" on a bar not yet full. */}
+            {d.app.posting_live === false ? (
+              <Tag className="h-5" title="The job post has been taken down">
+                Post gone
               </Tag>
             ) : null}
             {!item.clock && item.detail ? <span className="text-caption text-ink-2">{item.detail}</span> : null}
@@ -174,8 +172,10 @@ export function AppRow({ item, h }: { item: AppItem; h: RowHandlers }) {
       className={cx(
         "group relative grid items-center gap-x-4 gap-y-2.5 px-4 py-3.5 transition-colors duration-150 sm:px-5",
         // narrow card: name, marks, then the buttons on their own line · medium: buttons beside the name ·
-        // wide: marks in their own column
+        // wide: marks in their own column · wider still: the buttons' column has one width on every row
+        // (the widest strip, "Close as no reply" + Update + delete), so the bars line up down the card
         "grid-cols-[40px_minmax(0,1fr)] @lg:grid-cols-[40px_minmax(0,1fr)_auto] @3xl:grid-cols-[40px_minmax(0,1.15fr)_minmax(0,1fr)_auto]",
+        "@4xl:grid-cols-[40px_minmax(0,1.15fr)_minmax(0,1fr)_19.5rem]",
         "hover:bg-white/45 has-[a[data-row-link]:focus-visible]:bg-white/60",
         "has-[a[data-row-link]:focus-visible]:shadow-[inset_0_0_0_2px_var(--accent)]",
       )}

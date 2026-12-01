@@ -1,7 +1,7 @@
 "use client";
 // The filter of /applications as tiles, like Home's: All and the five status groups, each with its
 // count, who is in it (a stack of logos) and one headline (the next interview, the longest wait for a
-// result, how many to follow up). Pressing a tile shows that group; pressing it again shows all.
+// result, how many are probably a no). Pressing a tile shows that group; pressing it again shows all.
 import { Layers } from "lucide-react";
 import { formatDay, type GroupHints, type StatusGroupId } from "../../../lib/core";
 import { CompanyMark, TONES, cx, glassClass, type Tone } from "@/ui";
@@ -22,7 +22,6 @@ function hintOf(id: StatusGroupId, h: GroupHints, today: string): string | null 
     case "result":
       return h.result.longestDays === null ? null : `Longest: ${h.result.longestDays} ${h.result.longestDays === 1 ? "day" : "days"}`;
     case "waiting":
-      if (h.waiting.nudge) return `${h.waiting.nudge} to follow up`;
       return h.waiting.likelyClosed ? `${h.waiting.likelyClosed} probably closed` : null;
     case "not_sent":
       return h.not_sent.closingSoon ? `${h.not_sent.closingSoon} closing soon` : null;

@@ -6,11 +6,12 @@
 // Closed grey. On wide screens Interviews and Waiting for a result sit side by side. Each card is a
 // size container, so its rows lay out by the card's width, not the window's.
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import Link from "next/link";
 import { useRef } from "react";
 import { Button, Chip, GlassCard, cx } from "@/ui";
 import { AppRow, type RowHandlers } from "./AppRow";
 import { GROUP_LOOK, chipClass } from "./look";
-import { OUTCOME_MISSING_DAYS } from "../../../lib/core";
+import { CLOSES_SOON_DAYS, OUTCOME_MISSING_DAYS } from "../../../lib/core";
 import { closedView, type AppItem, type Group, type Page, type StatusGroupId } from "./model";
 
 /** The Closed group's place in the URL: which reason it is filtered to, and the page. */
@@ -108,15 +109,40 @@ function GroupIcon({ id }: { id: StatusGroupId }) {
   );
 }
 
-/** What a group's clock ticks mean, once in its heading rather than on every row. */
-function legend(id: StatusGroupId, settings: { follow_up_after_days: number; no_reply_after_days: number }): string | null {
-  if (id === "waiting") return `Ticks: follow up at ${settings.follow_up_after_days} days · probably closed at ${settings.no_reply_after_days}`;
-  if (id === "result") return `Tick: day ${OUTCOME_MISSING_DAYS}, time to ask how it went`;
-  return null;
+/** The settings a group's bars are measured against. */
+type BarSettings = { no_reply_after_days: number; draft_stale_after_days: number };
+
+/** What a group's bars mean, once in its heading rather than on every row, with the line's value. */
+function Legend({ id, settings }: { id: StatusGroupId; settings: BarSettings }) {
+  const text =
+    id === "waiting"
+      ? `Bars fill up over ${settings.no_reply_after_days} days with no reply. Past that, it is probably a no.`
+      : id === "result"
+        ? `Bars fill up over ${OUTCOME_MISSING_DAYS} days after the interview. Past that, ask how it went.`
+        : id === "not_sent"
+          ? `Bars fill up over ${settings.draft_stale_after_days} days after the CV. Past that, send it or drop it. A post closing within ${CLOSES_SOON_DAYS} days counts down instead.`
+          : null;
+  if (!text) return null;
+  return (
+    <p className="text-caption text-ink-3">
+      {text}
+      {id === "waiting" || id === "not_sent" ? (
+        <>
+          {" "}
+          <Link
+            href="/settings#reminders"
+            aria-label={id === "waiting" ? "Change the no-reply line in Settings" : "Change the send-or-drop line in Settings"}
+            className="cursor-pointer font-medium text-ink-2 underline decoration-ink/25 underline-offset-2 hover:text-ink hover:decoration-ink/50"
+          >
+            Change
+          </Link>
+        </>
+      ) : null}
+    </p>
+  );
 }
 
-function GroupSection({ g, h, closed, settings }: { g: Group; h: RowHandlers; closed: ClosedControls; settings: { follow_up_after_days: number; no_reply_after_days: number } }) {
-  const note = legend(g.id, settings);
+function GroupSection({ g, h, closed, settings }: { g: Group; h: RowHandlers; closed: ClosedControls; settings: BarSettings }) {
   return (
     <section aria-labelledby={`group-${g.id}`} className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1">
@@ -125,7 +151,7 @@ function GroupSection({ g, h, closed, settings }: { g: Group; h: RowHandlers; cl
           {g.label}
           <span className="iv-num text-small font-medium text-ink-3">{g.items.length}</span>
         </h2>
-        {note ? <p className="hidden text-caption text-ink-3 lg:block">{note}</p> : null}
+        <Legend id={g.id} settings={settings} />
       </div>
       {g.id === "closed" ? <ClosedRows items={g.items} h={h} controls={closed} /> : <Rows items={g.items} h={h} />}
     </section>
@@ -143,7 +169,7 @@ export function ApplicationList({
   grouped: boolean;
   h: RowHandlers;
   closed: ClosedControls;
-  settings: { follow_up_after_days: number; no_reply_after_days: number };
+  settings: BarSettings;
 }) {
   const shown = groups.filter((g) => g.items.length > 0);
   if (!grouped) {

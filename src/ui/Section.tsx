@@ -48,7 +48,8 @@ export function Section({ title, description, action, level = 2, icon: Icon, ton
   const headingId = id ? `${id}-title` : undefined;
   const H = level === 2 ? "h2" : "h3";
   return (
-    <section id={id} aria-labelledby={headingId} className={cx("flex flex-col gap-4", className)}>
+    // An anchored section (/settings#reminders) stops below the sticky app header, not under it.
+    <section id={id} aria-labelledby={headingId} className={cx("flex flex-col gap-4", id && "scroll-mt-24", className)}>
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
           <H id={headingId} className={cx("flex items-center gap-2.5 text-ink", level === 2 ? "text-h3" : "text-body font-semibold")}>

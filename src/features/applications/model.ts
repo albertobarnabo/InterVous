@@ -56,9 +56,9 @@ export type AppItem = {
   awaiting: boolean;
   /** Why a closed application closed, as a filter of the Closed group; null for the other groups. */
   closedReason: ClosedReason | null;
-  /** How long it has waited, on a scale with the thresholds marked (lib/core clockOf); null when nothing waits. */
+  /** How long it has waited, up to the user's own line (lib/core clockOf); null when nothing waits. */
   clock: Clock | null;
-  /** The one thing to do next (lib/core nextStepOf): prepare, follow up, close as no reply. */
+  /** The one thing to do next (lib/core nextStepOf): prepare, or close as no reply. */
   next: NextStep | null;
   /** Each interview round, done or booked (lib/core roundMarks). */
   rounds: RoundMark[];

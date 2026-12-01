@@ -1005,30 +1005,29 @@ export function followUpDue(d: Derived, settings: Pick<UserSettings, 'follow_up_
 export function likelyNoReply(d: Derived, settings: Pick<UserSettings, 'no_reply_after_days' | 'mature_after_days'>): boolean;
 
 // pipeline.mjs: what the Applications list draws
-export const RESULT_CLOCK_DAYS: number;
 export const CLOSES_SOON_DAYS: number;
 export type WaitBucket = 'wait' | 'follow_up' | 'likely_closed';
 export function waitBucket(days: number | null | undefined, settings: Pick<UserSettings, 'follow_up_after_days' | 'no_reply_after_days'>): WaitBucket | null;
 export interface Clock {
-  /** reply: since sending · result: since the last interview · closes: days left on a draft's post · draft: since the CV was made */
+  /** reply: since the last message · result: since the last interview · closes: days left on a draft's post · draft: since the CV was made */
   kind: 'reply' | 'result' | 'closes' | 'draft';
   days: number;
-  max: number;
-  ticks: Array<{ at: number; title: string }>;
-  bucket: WaitBucket | null;
+  /** The line: where the bar ends and something should happen (no reply, ask how it went, send or drop). For closes, the countdown's start. */
+  limit: number;
+  /** At or past the line (closes: two days or less left). */
   late: boolean;
 }
-export function clockOf(d: Derived, settings: Pick<UserSettings, 'follow_up_after_days' | 'no_reply_after_days' | 'draft_stale_after_days'>, today: DateString): Clock | null;
-export type NextStep = 'prepare' | 'mark_no_reply' | 'follow_up';
-export function nextStepOf(d: Derived, settings: Pick<UserSettings, 'follow_up_after_days' | 'no_reply_after_days' | 'mature_after_days'>, today: DateString): NextStep | null;
+export function clockOf(d: Derived, settings: Pick<UserSettings, 'no_reply_after_days' | 'draft_stale_after_days'>, today: DateString): Clock | null;
+export type NextStep = 'prepare' | 'mark_no_reply';
+export function nextStepOf(d: Derived, settings: Pick<UserSettings, 'no_reply_after_days' | 'mature_after_days'>, today: DateString): NextStep | null;
 export interface GroupHints {
   interviews: { next: { on: DateString; inDays: number; company: string } | null; offers: number };
   result: { longestDays: number | null };
-  waiting: { nudge: number; likelyClosed: number };
+  waiting: { likelyClosed: number };
   not_sent: { closingSoon: number };
   closed: { reachedInterview: number };
 }
-export function groupHints(ds: Derived[], settings: Pick<UserSettings, 'follow_up_after_days' | 'no_reply_after_days' | 'mature_after_days'>, today: DateString): GroupHints;
+export function groupHints(ds: Derived[], settings: Pick<UserSettings, 'no_reply_after_days' | 'mature_after_days'>, today: DateString): GroupHints;
 export interface RoundMark {
   on: DateString;
   type: InterviewType | null;
